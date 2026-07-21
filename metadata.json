@@ -1,0 +1,6 @@
+{
+  "name": "5S Manager",
+  "description": "Sistema completo de auditorias e controle de 5S para Excelência Operacional, com relatórios, gráficos e acompanhamento em tempo real.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
