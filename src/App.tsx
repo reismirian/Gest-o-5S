@@ -10,6 +10,7 @@ import AreaModal from './components/AreaModal';
 import AuditDetailsModal from './components/AuditDetailsModal';
 import PendingActionsModal from './components/PendingActionsModal';
 import CreateActionPlanModal from './components/CreateActionPlanModal';
+import MonthlyReportModal from './components/MonthlyReportModal';
 import { 
   isSupabaseConfigured, 
   supabase, 
@@ -312,6 +313,7 @@ export default function App() {
   const [isPendingModalOpen, setIsPendingModalOpen] = useState(false);
   const [selectedAuditForDetails, setSelectedAuditForDetails] = useState<Audit | null>(null);
   const [isAuditDetailsModalOpen, setIsAuditDetailsModalOpen] = useState(false);
+  const [isMonthlyReportModalOpen, setIsMonthlyReportModalOpen] = useState(false);
 
   const handleOpenAuditDetails = async (audit: Audit) => {
     setSelectedAuditForDetails(audit);
@@ -597,7 +599,13 @@ export default function App() {
     if (percentage < 60) status = 'Crítico';
     else if (percentage < 80) status = 'Alerta';
 
-    const formattedDate = new Date(formDate).toLocaleDateString('pt-BR');
+    let formattedDate = formDate;
+    if (formDate && formDate.includes('-')) {
+      const [y, m, d] = formDate.split('-');
+      if (y && m && d) {
+        formattedDate = `${d.padStart(2, '0')}/${m.padStart(2, '0')}/${y}`;
+      }
+    }
 
     const newAudit: Audit = {
       id: `audit-${Date.now()}`,
@@ -679,14 +687,53 @@ export default function App() {
 
   const handleDeleteAudit = (auditId: string) => {
     if (confirm('Tem certeza que deseja remover esta auditoria? Isso recalculará todas as médias de conformidade.')) {
-      setAudits(audits.filter(a => a.id !== auditId));
+      const deletedAudit = audits.find(a => a.id === auditId);
+      setAudits(prev => {
+        const nextAudits = prev.filter(a => a.id !== auditId);
+        if (deletedAudit) {
+          const areaAudits = nextAudits.filter(a => a.areaId === deletedAudit.areaId);
+          const latestAreaAudit = areaAudits[0];
+          setAreas(prevAreas => prevAreas.map(a => {
+            if (a.id === deletedAudit.areaId) {
+              return {
+                ...a,
+                lastAudited: latestAreaAudit ? latestAreaAudit.date : 'Nunca',
+                lastScore: latestAreaAudit ? latestAreaAudit.percentage : 0,
+              };
+            }
+            return a;
+          }));
+        }
+        return nextAudits;
+      });
+
+      if (selectedAuditForDetails?.id === auditId) {
+        setSelectedAuditForDetails(null);
+      }
+
       if (isSupabaseConfigured && supabase) {
         supabase.from('audits').delete().eq('id', auditId).then(({ error }) => {
           if (error) console.error('Erro ao excluir do Supabase:', error);
         });
       }
+
       triggerToast('Auditoria excluída com sucesso.');
     }
+  };
+
+  const handleUpdateAuditDate = (auditId: string, newDateStr: string) => {
+    setAudits(prev => prev.map(a => a.id === auditId ? { ...a, date: newDateStr } : a));
+    
+    if (selectedAuditForDetails && selectedAuditForDetails.id === auditId) {
+      setSelectedAuditForDetails(prev => prev ? { ...prev, date: newDateStr } : null);
+    }
+
+    const targetAudit = audits.find(a => a.id === auditId);
+    if (targetAudit && isSupabaseConfigured) {
+      saveAudit({ ...targetAudit, date: newDateStr });
+    }
+
+    triggerToast('Data do lançamento da auditoria atualizada!');
   };
 
   const handleScheduleAudit = (areaId: string, date: string) => {
@@ -1349,6 +1396,7 @@ export default function App() {
                 </span>
               </div>
 
+
               {/* Global Period Filter select dropdown (visible in all tabs) */}
               <div className="flex items-center gap-1.5 bg-[#f1f5f9] hover:bg-[#e2e8f0] transition-colors border border-slate-200 rounded-lg px-2.5 py-1.5 shrink-0" title="Filtro de período global">
                 <span className="material-symbols-outlined text-[#475569] text-base">calendar_month</span>
@@ -1474,22 +1522,32 @@ CREATE TABLE IF NOT EXISTS pending_actions (
                       <span className="material-symbols-outlined text-lg">calendar_month</span>
                     </div>
                     <div>
-                      <h4 className="text-xs font-bold text-[#0f172a]">Filtro de Período</h4>
-                      <p className="text-[10px] text-[#64748b]">Analise as métricas e o Top 5 de forma mensal</p>
+                      <h4 className="text-xs font-bold text-[#0f172a]">Filtro & Emissão de Relatórios Mensais</h4>
+                      <p className="text-[10px] text-[#64748b]">Analise métricas por mês e emita o relatório detalhado das auditorias</p>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <label className="text-[10px] font-bold text-[#64748b] uppercase tracking-wider">Período Selecionado:</label>
-                    <select
-                      value={selectedMonthFilter}
-                      onChange={(e) => setSelectedMonthFilter(e.target.value)}
-                      className="text-xs font-bold text-[#0f172a] bg-[#f8fafc] border border-[#cbd5e1] rounded-lg py-1.5 px-3 focus:ring-1 focus:ring-[#3b82f6] outline-none cursor-pointer"
+                  <div className="flex flex-wrap items-center gap-3">
+                    <div className="flex items-center gap-2">
+                      <label className="text-[10px] font-bold text-[#64748b] uppercase tracking-wider">Período Selecionado:</label>
+                      <select
+                        value={selectedMonthFilter}
+                        onChange={(e) => setSelectedMonthFilter(e.target.value)}
+                        className="text-xs font-bold text-[#0f172a] bg-[#f8fafc] border border-[#cbd5e1] rounded-lg py-1.5 px-3 focus:ring-1 focus:ring-[#3b82f6] outline-none cursor-pointer"
+                      >
+                        <option value="Todos">Todos os Meses</option>
+                        {availableMonths.map(m => (
+                          <option key={m} value={m}>{m}</option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <button
+                      onClick={() => setIsMonthlyReportModalOpen(true)}
+                      className="bg-[#0f172a] hover:bg-[#1e293b] text-white font-extrabold text-xs py-1.5 px-3.5 rounded-lg transition-all flex items-center gap-2 shadow-xs cursor-pointer"
                     >
-                      <option value="Todos">Todos os Meses</option>
-                      {availableMonths.map(m => (
-                        <option key={m} value={m}>{m}</option>
-                      ))}
-                    </select>
+                      <span className="material-symbols-outlined text-base text-[#3b82f6]">description</span>
+                      Emitir Relatório Mensal
+                    </button>
                   </div>
                 </div>
 
@@ -1851,6 +1909,13 @@ CREATE TABLE IF NOT EXISTS pending_actions (
                                       <td className="px-6 py-3.5 text-right space-x-1 whitespace-nowrap">
                                         <button
                                           onClick={() => handleOpenAuditDetails(audit)}
+                                          className="p-1 hover:bg-[#e0f2fe] rounded text-blue-600 hover:text-blue-800 transition-all inline-flex items-center justify-center"
+                                          title="Alterar Data da Auditoria"
+                                        >
+                                          <span className="material-symbols-outlined text-lg">edit_calendar</span>
+                                        </button>
+                                        <button
+                                          onClick={() => handleOpenAuditDetails(audit)}
                                           className="p-1 hover:bg-[#eceef0] rounded text-[#64748b] hover:text-black transition-all inline-flex items-center justify-center"
                                           title="Visualizar Relatório Completo"
                                         >
@@ -1858,8 +1923,8 @@ CREATE TABLE IF NOT EXISTS pending_actions (
                                         </button>
                                         <button
                                           onClick={() => handleDeleteAudit(audit.id)}
-                                          className="p-1 hover:bg-[#fef2f2] rounded text-[#94a3b8] hover:text-[#ef4444] transition-all inline-flex items-center justify-center opacity-0 group-hover:opacity-100"
-                                          title="Excluir Registro"
+                                          className="p-1 hover:bg-[#fef2f2] rounded text-[#ef4444] hover:text-[#b91c1c] transition-all inline-flex items-center justify-center cursor-pointer"
+                                          title="Excluir Registro de Auditoria"
                                         >
                                           <span className="material-symbols-outlined text-lg">delete</span>
                                         </button>
@@ -2436,6 +2501,16 @@ CREATE TABLE IF NOT EXISTS pending_actions (
                             }`}>
                               {audit.totalScore}/50 ({audit.percentage}%)
                             </span>
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleDeleteAudit(audit.id);
+                              }}
+                              className="p-1 hover:bg-[#fef2f2] text-red-500 hover:text-red-700 rounded-lg transition-colors cursor-pointer"
+                              title="Excluir Auditoria"
+                            >
+                              <span className="material-symbols-outlined text-base">delete</span>
+                            </button>
                             <span className="material-symbols-outlined text-sm text-[#94a3b8]">chevron_right</span>
                           </div>
                         </div>
@@ -3040,6 +3115,8 @@ CREATE TABLE IF NOT EXISTS pending_actions (
         }}
         audit={selectedAuditForDetails}
         area={areas.find(a => a.id === selectedAuditForDetails?.areaId) || null}
+        onUpdateAuditDate={handleUpdateAuditDate}
+        onDeleteAudit={handleDeleteAudit}
       />
 
       {/* 4. Modal for creating action plans manually */}
@@ -3048,6 +3125,16 @@ CREATE TABLE IF NOT EXISTS pending_actions (
         onClose={() => setIsCreatePlanModalOpen(false)}
         areas={areas}
         onSave={handleCreateActionPlan}
+      />
+
+      {/* 5. Modal for generating monthly audit report */}
+      <MonthlyReportModal
+        isOpen={isMonthlyReportModalOpen}
+        onClose={() => setIsMonthlyReportModalOpen(false)}
+        audits={audits}
+        areas={areas}
+        availableMonths={availableMonths}
+        initialMonth={selectedMonthFilter}
       />
     </div>
   );

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { Audit, Area } from '../types';
 import { getTemplateForArea } from '../questions';
 
@@ -7,6 +7,8 @@ interface AuditDetailsModalProps {
   onClose: () => void;
   audit: Audit | null;
   area: Area | null;
+  onUpdateAuditDate?: (auditId: string, newDateStr: string) => void;
+  onDeleteAudit?: (auditId: string) => void;
 }
 
 const PILLAR_INFO = {
@@ -17,8 +19,44 @@ const PILLAR_INFO = {
   shitsuke: { title: 'Shitsuke', subtitle: 'Senso de Disciplina', desc: 'As correções apontadas na auditoria anterior foram mantidas?' }
 };
 
-export default function AuditDetailsModal({ isOpen, onClose, audit, area }: AuditDetailsModalProps) {
+export default function AuditDetailsModal({ isOpen, onClose, audit, area, onUpdateAuditDate, onDeleteAudit }: AuditDetailsModalProps) {
+  const [isEditingDate, setIsEditingDate] = useState(false);
+  const [editingDateValue, setEditingDateValue] = useState('');
+
+  const convertToIsoDate = (dateStr: string) => {
+    if (!dateStr) return new Date().toISOString().split('T')[0];
+    if (dateStr.includes('/')) {
+      const parts = dateStr.split('/');
+      if (parts.length === 3) {
+        return `${parts[2]}-${parts[1].padStart(2, '0')}-${parts[0].padStart(2, '0')}`;
+      }
+    }
+    return dateStr;
+  };
+
+  useEffect(() => {
+    if (audit) {
+      setEditingDateValue(convertToIsoDate(audit.date));
+      setIsEditingDate(false);
+    }
+  }, [audit]);
+
   if (!isOpen || !audit) return null;
+
+  const handleSaveDate = () => {
+    if (!editingDateValue) return;
+    let formatted = editingDateValue;
+    if (editingDateValue.includes('-')) {
+      const [y, m, d] = editingDateValue.split('-');
+      if (y && m && d) {
+        formatted = `${d.padStart(2, '0')}/${m.padStart(2, '0')}/${y}`;
+      }
+    }
+    if (onUpdateAuditDate && audit) {
+      onUpdateAuditDate(audit.id, formatted);
+    }
+    setIsEditingDate(false);
+  };
 
   const scoreColor = (score: number) => {
     if (score >= 40) return 'text-[#10b981] bg-[#ecfdf5] border-[#a7f3d0]';
@@ -96,12 +134,24 @@ export default function AuditDetailsModal({ isOpen, onClose, audit, area }: Audi
             </h3>
             <p className="text-xs text-[#64748b]">ID da Auditoria: {audit.id}</p>
           </div>
-          <button
-            onClick={onClose}
-            className="p-1.5 hover:bg-[#eceef0] rounded-lg text-[#64748b] hover:text-[#0f172a] transition-all print:hidden"
-          >
-            <span className="material-symbols-outlined text-lg">close</span>
-          </button>
+          <div className="flex items-center gap-2 print:hidden">
+            {onDeleteAudit && (
+              <button
+                onClick={() => onDeleteAudit(audit.id)}
+                className="p-1.5 text-red-600 hover:text-red-700 hover:bg-red-50 rounded-lg transition-all flex items-center gap-1 text-xs font-bold cursor-pointer"
+                title="Excluir esta auditoria"
+              >
+                <span className="material-symbols-outlined text-lg">delete</span>
+                <span>Excluir</span>
+              </button>
+            )}
+            <button
+              onClick={onClose}
+              className="p-1.5 hover:bg-[#eceef0] rounded-lg text-[#64748b] hover:text-[#0f172a] transition-all cursor-pointer"
+            >
+              <span className="material-symbols-outlined text-lg">close</span>
+            </button>
+          </div>
         </div>
 
         {/* Content */}
@@ -116,7 +166,42 @@ export default function AuditDetailsModal({ isOpen, onClose, audit, area }: Audi
             <div>
               <p className="text-[10px] font-bold text-[#64748b] uppercase tracking-wider">Auditor / Supervisor</p>
               <p className="text-sm font-bold text-[#0f172a] mt-0.5">{audit.auditor}</p>
-              <p className="text-xs text-[#64748b]">Data: {audit.date}</p>
+              {!isEditingDate ? (
+                <div className="flex items-center gap-1.5 mt-0.5">
+                  <p className="text-xs text-[#64748b]">Data: <span className="font-bold text-[#0f172a]">{audit.date}</span></p>
+                  {onUpdateAuditDate && (
+                    <button
+                      onClick={() => setIsEditingDate(true)}
+                      className="text-[11px] text-blue-600 hover:text-blue-800 underline font-extrabold flex items-center gap-0.5 print:hidden cursor-pointer ml-1"
+                      title="Alterar data do lançamento da auditoria"
+                    >
+                      <span className="material-symbols-outlined text-xs">edit_calendar</span>
+                      Alterar
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="mt-1 flex items-center gap-1.5 print:hidden">
+                  <input
+                    type="date"
+                    value={editingDateValue}
+                    onChange={(e) => setEditingDateValue(e.target.value)}
+                    className="text-xs border border-blue-400 rounded px-2 py-1 bg-white text-black font-semibold focus:outline-none"
+                  />
+                  <button
+                    onClick={handleSaveDate}
+                    className="bg-blue-600 text-white text-[10px] font-black px-2 py-1 rounded hover:bg-blue-700 cursor-pointer shadow-xs"
+                  >
+                    Salvar
+                  </button>
+                  <button
+                    onClick={() => setIsEditingDate(false)}
+                    className="bg-slate-200 text-slate-700 text-[10px] font-bold px-2 py-1 rounded hover:bg-slate-300 cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              )}
             </div>
             <div className="text-right">
               <p className="text-[10px] font-bold text-[#64748b] uppercase tracking-wider text-right">Resultado Final</p>
