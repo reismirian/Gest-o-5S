@@ -2337,20 +2337,9 @@ CREATE TABLE IF NOT EXISTS pending_actions (
                       <div className="grid grid-cols-2 gap-4 border-t border-b border-[#e2e8f0] py-4">
                         <div>
                           <p className="text-[10px] font-bold text-[#64748b] uppercase tracking-wider">Líder da Área</p>
-                          {isGeneralAccumulated ? (
-                            <p className="text-xs font-bold text-black mt-1 bg-slate-50 border border-slate-200 px-2 py-1 rounded-md">{selectedArea.manager}</p>
-                          ) : (
-                            <input
-                              type="text"
-                              value={selectedArea.manager}
-                              onChange={(e) => {
-                                const newName = e.target.value;
-                                setAreas(prev => prev.map(a => a.id === selectedArea.id ? { ...a, manager: newName } : a));
-                              }}
-                              className="text-xs font-bold text-black bg-slate-50 border border-slate-200 focus:bg-white focus:border-[#3b82f6] focus:ring-1 focus:ring-[#3b82f6] px-2 py-1 rounded-md w-full mt-0.5"
-                              title="Altere o líder desta área digitando aqui"
-                            />
-                          )}
+                          <p className="text-xs font-bold text-[#0f172a] mt-1 bg-slate-50 border border-slate-200 px-2 py-1.5 rounded-md">
+                            {selectedArea.manager || 'Não definido'}
+                          </p>
                         </div>
                         <div>
                           <p className="text-[10px] font-bold text-[#64748b] uppercase tracking-wider">Último Auditor</p>
@@ -2639,20 +2628,18 @@ CREATE TABLE IF NOT EXISTS pending_actions (
                           </div>
                         )}
 
-                        {/* Editable Area Leader */}
+                        {/* Read-Only Area Leader */}
                         <div>
                           <label className="block text-[10px] font-bold text-[#45464d] uppercase tracking-wider mb-1.5">Líder da Área</label>
                           <input
                             type="text"
-                            value={areas.find(a => a.id === formAreaId)?.manager || ''}
-                            onChange={(e) => {
-                              const newLeader = e.target.value;
-                              setAreas(prev => prev.map(a => a.id === formAreaId ? { ...a, manager: newLeader } : a));
-                            }}
-                            className="w-full bg-[#f8fafc] border border-[#cbd5e1] text-xs font-bold py-2.5 px-3.5 rounded-lg focus:outline-hidden focus:border-[#3b82f6] text-black"
-                            placeholder="Insira ou altere o líder da área"
+                            readOnly
+                            disabled
+                            value={areas.find(a => a.id === formAreaId)?.manager || 'Não definido'}
+                            className="w-full bg-[#f1f5f9] border border-[#cbd5e1] text-xs font-bold py-2.5 px-3.5 rounded-lg text-[#334155] cursor-not-allowed select-none"
+                            title="O líder é vinculado ao cadastro da área e não pode ser alterado."
                           />
-                          <p className="text-[9px] text-[#64748b] mt-1">Alterações no líder serão sincronizadas instantaneamente com o cadastro da área.</p>
+                          <p className="text-[9px] text-[#64748b] mt-1">Líder registrado no cadastro da área (não editável).</p>
                         </div>
 
                         <div>
