@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Area, Audit, PendingAction, UserProfile, AuditScores } from './types';
 import { initialAreas, initialAudits, initialPendingActions, availableUsers } from './mockData';
@@ -305,6 +305,7 @@ export default function App() {
   const [plansSearchQuery, setPlansSearchQuery] = useState('');
   const [plansStatusFilter, setPlansStatusFilter] = useState<'Todos' | 'Pendentes' | 'Resolvidos'>('Todos');
   const [plansSeverityFilter, setPlansSeverityFilter] = useState<'Todos' | 'Crítico' | 'Alerta'>('Todos');
+  const [plansAreaFilter, setPlansAreaFilter] = useState('Todas');
   const [actionResolutionText, setActionResolutionText] = useState<Record<string, string>>({});
   const [isCreatePlanModalOpen, setIsCreatePlanModalOpen] = useState(false);
 
@@ -871,6 +872,27 @@ export default function App() {
   });
 
   // Filtered action plans (also filtered by period using selectedMonthFilter)
+  // Helper to resolve main operational area key for an action plan
+  const getPlanMainAreaKey = (plan: PendingAction, areasList: Area[]): string => {
+    const areaObj = areasList.find((a) => a.id === plan.areaId || a.name === plan.areaName);
+    const dept = (areaObj?.department || '').toLowerCase();
+    const areaName = (plan.areaName || '').toLowerCase();
+
+    if (dept.includes('admin') || dept.includes('escrit') || areaName.includes('admin') || areaName.includes('escrit')) {
+      return 'Administrativo';
+    }
+    if (dept.includes('armaz') || dept.includes('estoq') || areaName.includes('doca') || areaName.includes('armaz')) {
+      return 'Armazém';
+    }
+    if (dept.includes('banheir') || dept.includes('sanit') || dept.includes('vesti') || areaName.includes('banheir')) {
+      return 'Banheiros';
+    }
+    if (dept.includes('veíc') || dept.includes('veic') || dept.includes('frota') || areaName.includes('placa') || areaName.includes('motos') || areaName.includes('utilit')) {
+      return 'Veículos';
+    }
+    return 'Outros';
+  };
+
   const filteredPlans = pendingActions.filter((plan) => {
     const matchesSearch =
       plan.description.toLowerCase().includes(plansSearchQuery.toLowerCase()) ||
@@ -887,8 +909,76 @@ export default function App() {
     const matchesPeriod =
       selectedMonthFilter === 'Todos' || getAuditMonthYearLabel(plan.dateCreated) === selectedMonthFilter;
 
-    return matchesSearch && matchesStatus && matchesSeverity && matchesPeriod;
+    const matchesArea =
+      plansAreaFilter === 'Todas' ||
+      getPlanMainAreaKey(plan, areas) === plansAreaFilter ||
+      plan.areaId === plansAreaFilter;
+
+    return matchesSearch && matchesStatus && matchesSeverity && matchesPeriod && matchesArea;
   });
+
+  // Group filtered plans by the 4 Main Operational Areas (Administrativo, Armazém, Banheiros, Veículos)
+  const groupedPlansByArea = useMemo(() => {
+    const MAIN_AREAS_CONFIG = [
+      { key: 'Administrativo', name: 'Administrativo', icon: 'business', description: 'Escritórios, recepção e áreas de apoio administrativo' },
+      { key: 'Armazém', name: 'Armazém', icon: 'warehouse', description: 'Docas, estocagem, paletização, recebimento e expedição' },
+      { key: 'Banheiros', name: 'Banheiros', icon: 'wc', description: 'Sanitários, vestiários e lavatórios de apoio' },
+      { key: 'Veículos', name: 'Veículos', icon: 'local_shipping', description: 'Frota pesada, carretas, utilitários e motos' },
+    ];
+
+    const map = new Map<string, PendingAction[]>();
+
+    filteredPlans.forEach((plan) => {
+      const mainKey = getPlanMainAreaKey(plan, areas);
+      if (!map.has(mainKey)) {
+        map.set(mainKey, []);
+      }
+      map.get(mainKey)!.push(plan);
+    });
+
+    const groups: {
+      key: string;
+      name: string;
+      icon: string;
+      description: string;
+      plans: PendingAction[];
+      pendingCount: number;
+      resolvedCount: number;
+      totalCount: number;
+    }[] = [];
+
+    MAIN_AREAS_CONFIG.forEach((cfg) => {
+      const plans = map.get(cfg.key) || [];
+      if (plans.length > 0) {
+        groups.push({
+          key: cfg.key,
+          name: cfg.name,
+          icon: cfg.icon,
+          description: cfg.description,
+          plans,
+          pendingCount: plans.filter(p => !p.resolved).length,
+          resolvedCount: plans.filter(p => p.resolved).length,
+          totalCount: plans.length,
+        });
+      }
+    });
+
+    const outrosPlans = map.get('Outros') || [];
+    if (outrosPlans.length > 0) {
+      groups.push({
+        key: 'Outros',
+        name: 'Outras Áreas',
+        icon: 'grid_view',
+        description: 'Demais áreas e setores da operação',
+        plans: outrosPlans,
+        pendingCount: outrosPlans.filter(p => !p.resolved).length,
+        resolvedCount: outrosPlans.filter(p => p.resolved).length,
+        totalCount: outrosPlans.length,
+      });
+    }
+
+    return groups;
+  }, [filteredPlans, areas]);
 
   const getAreaLatestAuditScore = (areaId: string) => {
     const areaAudits = dashboardAudits.filter(a => a.areaId === areaId);
@@ -2905,7 +2995,7 @@ CREATE TABLE IF NOT EXISTS pending_actions (
                   <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
                     <div className="flex flex-wrap items-center gap-3">
                       {/* Search Input inside plans */}
-                      <div className="relative w-full sm:w-64">
+                      <div className="relative w-full sm:w-56">
                         <span className="material-symbols-outlined absolute left-3 top-1/2 -translate-y-1/2 text-[#94a3b8] text-sm">search</span>
                         <input
                           type="text"
@@ -2914,6 +3004,22 @@ CREATE TABLE IF NOT EXISTS pending_actions (
                           onChange={(e) => setPlansSearchQuery(e.target.value)}
                           className="w-full bg-[#f1f5f9] border border-transparent text-xs py-2 pl-9 pr-4 rounded-lg focus:outline-hidden focus:border-[#3b82f6] text-[#0f172a]"
                         />
+                      </div>
+
+                      {/* Area Operational Filter */}
+                      <div className="flex items-center gap-1 bg-[#f1f5f9] p-1 rounded-lg">
+                        <span className="material-symbols-outlined text-[#64748b] text-sm pl-1.5">grid_view</span>
+                        <select
+                          value={plansAreaFilter}
+                          onChange={(e) => setPlansAreaFilter(e.target.value)}
+                          className="bg-transparent border-none text-[11px] font-bold text-[#0f172a] focus:outline-hidden cursor-pointer py-1 pr-2"
+                        >
+                          <option value="Todas">Todas as Áreas Principais</option>
+                          <option value="Administrativo">Administrativo</option>
+                          <option value="Armazém">Armazém</option>
+                          <option value="Banheiros">Banheiros</option>
+                          <option value="Veículos">Veículos</option>
+                        </select>
                       </div>
 
                       {/* Status Filter */}
@@ -2956,7 +3062,7 @@ CREATE TABLE IF NOT EXISTS pending_actions (
                     <button
                       type="button"
                       onClick={() => setIsCreatePlanModalOpen(true)}
-                      className="py-2.5 px-4 bg-black text-white hover:opacity-90 font-bold text-xs rounded-lg transition-all flex items-center justify-center gap-1.5 active:scale-98 shadow-xs"
+                      className="py-2.5 px-4 bg-black text-white hover:opacity-90 font-bold text-xs rounded-lg transition-all flex items-center justify-center gap-1.5 active:scale-98 shadow-xs shrink-0"
                     >
                       <span className="material-symbols-outlined text-sm">add_circle</span>
                       Criar Plano de Ação
@@ -2964,113 +3070,167 @@ CREATE TABLE IF NOT EXISTS pending_actions (
                   </div>
                 </div>
 
-                {/* List of Non-conformities / Action Plans */}
-                <div className="bg-white rounded-xl border border-[#e2e8f0] shadow-xs overflow-hidden">
-                  <div className="p-5 border-b border-[#e2e8f0] bg-[#f8fafc] flex justify-between items-center">
-                    <div>
-                      <h3 className="font-sans font-bold text-sm text-[#0f172a]">Acompanhamento de Não Conformidades</h3>
-                      <p className="text-xs text-[#64748b] mt-0.5">Veja, filtre e gerencie todos os planos de ação gerados pelas vistorias de 5S ou criados manualmente</p>
-                    </div>
-                    <span className="bg-[#f1f5f9] text-[#475569] text-[10px] font-black px-2.5 py-1 rounded-md uppercase">
-                      {filteredPlans.length} Plano(s) Encontrado(s)
-                    </span>
+                {/* Section Title & Counters */}
+                <div className="flex items-center justify-between px-1">
+                  <div>
+                    <h3 className="font-sans font-bold text-base text-[#0f172a]">
+                      Planos de Ação por Áreas Principais
+                    </h3>
+                    <p className="text-xs text-[#64748b] mt-0.5">
+                      Organizados pelas 4 áreas operacionais: Administrativo, Armazém, Banheiros e Veículos
+                    </p>
                   </div>
+                  <span className="bg-[#f1f5f9] text-[#475569] text-[10px] font-black px-3 py-1.5 rounded-lg border border-[#e2e8f0] uppercase">
+                    {filteredPlans.length} Plano(s) em {groupedPlansByArea.length} Área(s) Principal(is)
+                  </span>
+                </div>
 
-                  <div className="divide-y divide-[#e2e8f0] bg-white">
-                    {filteredPlans.length === 0 ? (
-                      <div className="p-12 text-center text-[#64748b] space-y-2">
-                        <span className="material-symbols-outlined text-4xl text-[#94a3b8]">verified</span>
-                        <p className="text-xs font-bold text-black">Nenhum plano de ação ou não conformidade encontrada</p>
-                        <p className="text-[11px]">Todas as áreas estão em conformidade com os filtros selecionados!</p>
-                      </div>
-                    ) : (
-                      filteredPlans.map((action) => {
-                        const areaObj = areas.find(a => a.id === action.areaId);
-                        return (
-                          <div
-                            key={action.id}
-                            className={`p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 transition-all ${
-                              action.resolved ? 'bg-slate-50/40 opacity-80' : 'hover:bg-[#fafbfb]'
-                            }`}
-                          >
-                            <div className="space-y-2.5 max-w-2xl">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="bg-[#0f172a] text-white text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded tracking-wide">
-                                  {action.areaName}
+                {/* Grouped Non-conformities / Action Plans by Main Operational Area */}
+                {filteredPlans.length === 0 ? (
+                  <div className="bg-white rounded-xl border border-[#e2e8f0] p-12 text-center text-[#64748b] space-y-2 shadow-xs">
+                    <span className="material-symbols-outlined text-4xl text-[#94a3b8]">verified</span>
+                    <p className="text-xs font-bold text-black">Nenhum plano de ação ou não conformidade encontrada</p>
+                    <p className="text-[11px]">Todas as áreas estão em conformidade com os filtros selecionados!</p>
+                  </div>
+                ) : (
+                  <div className="space-y-6">
+                    {groupedPlansByArea.map((group) => {
+                      return (
+                        <div
+                          key={group.key}
+                          className="bg-white rounded-xl border border-[#e2e8f0] shadow-xs overflow-hidden transition-all"
+                        >
+                          {/* Main Area Group Header */}
+                          <div className="p-4 bg-[#f8fafc] border-b border-[#e2e8f0] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                            <div className="flex items-center gap-3">
+                              <div className="w-10 h-10 rounded-lg bg-[#0f172a] text-white flex items-center justify-center shrink-0 shadow-xs">
+                                <span className="material-symbols-outlined text-xl">
+                                  {group.icon}
                                 </span>
-                                <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded border ${
-                                  action.severity === 'Crítico'
-                                    ? 'bg-[#fef2f2] text-[#ef4444] border-[#fecaca]'
-                                    : 'bg-[#fffbeb] text-[#f59e0b] border-[#fde68a]'
-                                }`}>
-                                  {action.severity}
-                                </span>
-                                <span className="text-[10px] text-[#64748b] font-medium font-mono">
-                                  Criado em {action.dateCreated}
-                                </span>
-                                {action.resolved && action.resolvedDate && (
-                                  <span className="bg-[#ecfdf5] text-[#10b981] border border-[#a7f3d0] text-[9px] font-black uppercase px-2 py-0.5 rounded flex items-center gap-0.5">
-                                    <span className="material-symbols-outlined text-[10px] font-black">check_circle</span>
-                                    Resolvido em {action.resolvedDate}
-                                  </span>
-                                )}
                               </div>
-                              <p className="text-xs font-bold text-black leading-relaxed">
-                                {action.description}
-                              </p>
-                              {areaObj && (
-                                <p className="text-[10px] text-[#64748b] flex items-center gap-1.5 font-medium">
-                                  <span className="material-symbols-outlined text-xs">face</span>
-                                  Dono da Área: <span className="text-[#334155] font-bold">{areaObj.manager}</span> ({areaObj.department})
+                              <div>
+                                <h4 className="font-sans font-black text-base text-[#0f172a]">
+                                  {group.name}
+                                </h4>
+                                <p className="text-[11px] text-[#64748b] mt-0.5 font-medium">
+                                  {group.description}
                                 </p>
-                              )}
+                              </div>
                             </div>
 
-                            {/* Resolve button action */}
-                            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 self-stretch lg:self-auto min-w-[300px]">
-                              {!action.resolved ? (
-                                <>
-                                  <input
-                                    type="text"
-                                    placeholder="Descreva a resolução..."
-                                    value={actionResolutionText[action.id] || ''}
-                                    onChange={(e) => setActionResolutionText(prev => ({ ...prev, [action.id]: e.target.value }))}
-                                    className="bg-slate-50 border border-[#cbd5e1] text-xs py-1.5 px-3 rounded-lg focus:outline-hidden focus:bg-white focus:border-[#10b981] text-black w-full"
-                                  />
-                                  <button
-                                    type="button"
-                                    onClick={() => handleResolveAction(action.id, actionResolutionText[action.id])}
-                                    disabled={!(actionResolutionText[action.id]?.trim())}
-                                    className={`py-1.5 px-3 text-white font-bold text-xs rounded-lg transition-all flex items-center gap-1.5 shrink-0 shadow-xs ${
-                                      actionResolutionText[action.id]?.trim() 
-                                        ? 'bg-[#10b981] hover:bg-[#059669] active:scale-95' 
-                                        : 'bg-[#cbd5e1] cursor-not-allowed'
-                                    }`}
-                                  >
-                                    <span className="material-symbols-outlined text-xs font-black">task_alt</span>
-                                    Concluir
-                                  </button>
-                                </>
-                              ) : (
-                                <div className="flex flex-col text-right w-full">
-                                  <div className="flex items-center justify-end gap-1.5 text-[#10b981] text-xs font-black">
-                                    <span className="material-symbols-outlined text-sm">verified_user</span>
-                                    Resolvido
-                                  </div>
-                                  {action.resolution && (
-                                    <p className="text-[10px] text-[#64748b] mt-1 bg-slate-50 p-2 rounded-lg border border-slate-100 max-w-xs text-left inline-block self-end font-medium">
-                                      <span className="font-bold text-[#475569]">Resolução:</span> {action.resolution}
-                                    </p>
-                                  )}
-                                </div>
+                            {/* Summary Badges for this Main Area */}
+                            <div className="flex items-center gap-2 self-start sm:self-auto flex-wrap">
+                              {group.pendingCount > 0 && (
+                                <span className="bg-[#fef2f2] text-[#ef4444] border border-[#fecaca] text-[10px] font-extrabold px-2.5 py-1 rounded-md flex items-center gap-1">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-[#ef4444] animate-pulse"></span>
+                                  {group.pendingCount} Pendente{group.pendingCount > 1 ? 's' : ''}
+                                </span>
                               )}
+                              {group.resolvedCount > 0 && (
+                                <span className="bg-[#ecfdf5] text-[#10b981] border border-[#a7f3d0] text-[10px] font-extrabold px-2.5 py-1 rounded-md flex items-center gap-1">
+                                  <span className="material-symbols-outlined text-xs">check_circle</span>
+                                  {group.resolvedCount} Resolvido{group.resolvedCount > 1 ? 's' : ''}
+                                </span>
+                              )}
+                              <span className="bg-[#f1f5f9] text-[#475569] border border-[#cbd5e1] text-[10px] font-black px-2.5 py-1 rounded-md uppercase">
+                                {group.totalCount} Plano{group.totalCount > 1 ? 's' : ''}
+                              </span>
                             </div>
                           </div>
-                        );
-                      })
-                    )}
+
+                          {/* Individual Action Plans in this Main Area */}
+                          <div className="divide-y divide-[#e2e8f0] bg-white">
+                            {group.plans.map((action) => {
+                              const areaObj = areas.find(a => a.id === action.areaId || a.name === action.areaName);
+                              return (
+                                <div
+                                  key={action.id}
+                                  className={`p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 transition-all ${
+                                    action.resolved ? 'bg-slate-50/40 opacity-80' : 'hover:bg-[#fafbfb]'
+                                  }`}
+                                >
+                                  <div className="space-y-2.5 max-w-2xl">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      {/* Sub-area badge */}
+                                      <span className="bg-[#0f172a] text-white text-[9px] font-extrabold uppercase px-2 py-0.5 rounded tracking-wide">
+                                        {action.areaName}
+                                      </span>
+                                      <span className={`text-[9px] font-black uppercase px-2 py-0.5 rounded border ${
+                                        action.severity === 'Crítico'
+                                          ? 'bg-[#fef2f2] text-[#ef4444] border-[#fecaca]'
+                                          : 'bg-[#fffbeb] text-[#f59e0b] border-[#fde68a]'
+                                      }`}>
+                                        {action.severity}
+                                      </span>
+                                      <span className="text-[10px] text-[#64748b] font-medium font-mono">
+                                        Criado em {action.dateCreated}
+                                      </span>
+                                      {action.resolved && action.resolvedDate && (
+                                        <span className="bg-[#ecfdf5] text-[#10b981] border border-[#a7f3d0] text-[9px] font-black uppercase px-2 py-0.5 rounded flex items-center gap-0.5">
+                                          <span className="material-symbols-outlined text-[10px] font-black">check_circle</span>
+                                          Resolvido em {action.resolvedDate}
+                                        </span>
+                                      )}
+                                    </div>
+                                    <p className="text-xs font-bold text-black leading-relaxed">
+                                      {action.description}
+                                    </p>
+                                    {areaObj?.manager && (
+                                      <p className="text-[10px] text-[#64748b] flex items-center gap-1 font-medium">
+                                        <span className="material-symbols-outlined text-xs text-[#94a3b8]">person</span>
+                                        Líder da Área: <span className="text-[#334155] font-bold">{areaObj.manager}</span>
+                                      </p>
+                                    )}
+                                  </div>
+
+                                  {/* Resolution Actions */}
+                                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 self-stretch lg:self-auto min-w-[300px]">
+                                    {!action.resolved ? (
+                                      <>
+                                        <input
+                                          type="text"
+                                          placeholder="Descreva a resolução..."
+                                          value={actionResolutionText[action.id] || ''}
+                                          onChange={(e) => setActionResolutionText(prev => ({ ...prev, [action.id]: e.target.value }))}
+                                          className="bg-slate-50 border border-[#cbd5e1] text-xs py-1.5 px-3 rounded-lg focus:outline-hidden focus:bg-white focus:border-[#10b981] text-black w-full"
+                                        />
+                                        <button
+                                          type="button"
+                                          onClick={() => handleResolveAction(action.id, actionResolutionText[action.id])}
+                                          disabled={!(actionResolutionText[action.id]?.trim())}
+                                          className={`py-1.5 px-3 text-white font-bold text-xs rounded-lg transition-all flex items-center gap-1.5 shrink-0 shadow-xs ${
+                                            actionResolutionText[action.id]?.trim() 
+                                              ? 'bg-[#10b981] hover:bg-[#059669] active:scale-95' 
+                                              : 'bg-[#cbd5e1] cursor-not-allowed'
+                                          }`}
+                                        >
+                                          <span className="material-symbols-outlined text-xs font-black">task_alt</span>
+                                          Concluir
+                                        </button>
+                                      </>
+                                    ) : (
+                                      <div className="flex flex-col text-right w-full">
+                                        <div className="flex items-center justify-end gap-1.5 text-[#10b981] text-xs font-black">
+                                          <span className="material-symbols-outlined text-sm">verified_user</span>
+                                          Resolvido
+                                        </div>
+                                        {action.resolution && (
+                                          <p className="text-[10px] text-[#64748b] mt-1 bg-slate-50 p-2 rounded-lg border border-slate-100 max-w-xs text-left inline-block self-end font-medium">
+                                            <span className="font-bold text-[#475569]">Resolução:</span> {action.resolution}
+                                          </p>
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
-                </div>
+                )}
               </motion.div>
             )}
           </AnimatePresence>
