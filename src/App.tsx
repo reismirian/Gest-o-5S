@@ -794,6 +794,23 @@ export default function App() {
     triggerToast('Data do lançamento da auditoria atualizada!');
   };
 
+  const handleUpdateAuditAuditor = (auditId: string, newAuditor: string) => {
+    if (!newAuditor.trim()) return;
+    const trimmed = newAuditor.trim();
+    setAudits(prev => prev.map(a => a.id === auditId ? { ...a, auditor: trimmed } : a));
+    
+    if (selectedAuditForDetails && selectedAuditForDetails.id === auditId) {
+      setSelectedAuditForDetails(prev => prev ? { ...prev, auditor: trimmed } : null);
+    }
+
+    const targetAudit = audits.find(a => a.id === auditId);
+    if (targetAudit && isSupabaseConfigured) {
+      saveAudit({ ...targetAudit, auditor: trimmed });
+    }
+
+    triggerToast(`Auditor atualizado para "${trimmed}" com sucesso!`);
+  };
+
   const handleScheduleAudit = (areaId: string, date: string) => {
     const targetArea = areas.find(a => a.id === areaId);
     if (targetArea) {
@@ -3120,11 +3137,17 @@ CREATE TABLE IF NOT EXISTS pending_actions (
                           <input
                             type="text"
                             required
+                            list="auditors-list"
                             placeholder="Insira seu nome completo"
                             value={formAuditor}
                             onChange={(e) => setFormAuditor(e.target.value)}
-                            className="w-full bg-white border border-[#cbd5e1] text-xs py-2.5 px-3.5 rounded-lg focus:outline-hidden focus:border-[#3b82f6] text-black"
+                            className="w-full bg-white border border-[#cbd5e1] text-xs py-2.5 px-3.5 rounded-lg focus:outline-hidden focus:border-[#3b82f6] text-black font-semibold"
                           />
+                          <datalist id="auditors-list">
+                            {availableUsers.map(u => (
+                              <option key={u.name} value={u.name}>{u.role}</option>
+                            ))}
+                          </datalist>
                         </div>
 
                         <div>
@@ -3667,6 +3690,7 @@ CREATE TABLE IF NOT EXISTS pending_actions (
         audit={selectedAuditForDetails}
         area={areas.find(a => a.id === selectedAuditForDetails?.areaId) || null}
         onUpdateAuditDate={handleUpdateAuditDate}
+        onUpdateAuditAuditor={handleUpdateAuditAuditor}
         onDeleteAudit={handleDeleteAudit}
       />
 

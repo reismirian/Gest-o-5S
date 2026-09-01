@@ -8,20 +8,31 @@ interface AuditDetailsModalProps {
   audit: Audit | null;
   area: Area | null;
   onUpdateAuditDate?: (auditId: string, newDateStr: string) => void;
+  onUpdateAuditAuditor?: (auditId: string, newAuditor: string) => void;
   onDeleteAudit?: (auditId: string) => void;
 }
 
 const PILLAR_INFO = {
-  seiri: { title: 'Seiri', subtitle: 'Sensos de Utilização', desc: 'Existem apenas materiais e ferramentas necessários no local de trabalho?' },
-  seiton: { title: 'Seiton', subtitle: 'Senso de Organização', desc: 'Cada item possui um local definido e devidamente identificado?' },
-  seiso: { title: 'Seiso', subtitle: 'Senso de Limpeza', desc: 'As superfícies, máquinas e pisos estão limpos e sem resíduos?' },
-  seiketsu: { title: 'Seiketsu', subtitle: 'Senso de Padronização', desc: 'As regras visuais e etiquetas estão sendo seguidas por todos?' },
-  shitsuke: { title: 'Shitsuke', subtitle: 'Senso de Disciplina', desc: 'As correções apontadas na auditoria anterior foram mantidas?' }
+  seiri: { title: '1S Seiri', subtitle: 'Senso de Utilização', desc: 'Existem apenas materiais e ferramentas necessários no local de trabalho?' },
+  seiton: { title: '2S Seiton', subtitle: 'Senso de Organização', desc: 'Cada item possui um local definido e devidamente identificado?' },
+  seiso: { title: '3S Seiso', subtitle: 'Senso de Limpeza', desc: 'As superfícies, máquinas e pisos estão limpos e sem resíduos?' },
+  seiketsu: { title: '4S Seiketsu', subtitle: 'Senso de Padronização', desc: 'As regras visuais e etiquetas estão sendo seguidas por todos?' },
+  shitsuke: { title: '5S Shitsuke', subtitle: 'Senso de Disciplina', desc: 'As correções apontadas na auditoria anterior foram mantidas?' }
 };
 
-export default function AuditDetailsModal({ isOpen, onClose, audit, area, onUpdateAuditDate, onDeleteAudit }: AuditDetailsModalProps) {
+export default function AuditDetailsModal({
+  isOpen,
+  onClose,
+  audit,
+  area,
+  onUpdateAuditDate,
+  onUpdateAuditAuditor,
+  onDeleteAudit
+}: AuditDetailsModalProps) {
   const [isEditingDate, setIsEditingDate] = useState(false);
   const [editingDateValue, setEditingDateValue] = useState('');
+  const [isEditingAuditor, setIsEditingAuditor] = useState(false);
+  const [editingAuditorValue, setEditingAuditorValue] = useState('');
 
   const convertToIsoDate = (dateStr: string) => {
     if (!dateStr) return new Date().toISOString().split('T')[0];
@@ -37,7 +48,9 @@ export default function AuditDetailsModal({ isOpen, onClose, audit, area, onUpda
   useEffect(() => {
     if (audit) {
       setEditingDateValue(convertToIsoDate(audit.date));
+      setEditingAuditorValue(audit.auditor || '');
       setIsEditingDate(false);
+      setIsEditingAuditor(false);
     }
   }, [audit]);
 
@@ -56,6 +69,14 @@ export default function AuditDetailsModal({ isOpen, onClose, audit, area, onUpda
       onUpdateAuditDate(audit.id, formatted);
     }
     setIsEditingDate(false);
+  };
+
+  const handleSaveAuditor = () => {
+    if (!editingAuditorValue.trim()) return;
+    if (onUpdateAuditAuditor && audit) {
+      onUpdateAuditAuditor(audit.id, editingAuditorValue.trim());
+    }
+    setIsEditingAuditor(false);
   };
 
   const scoreColor = (score: number) => {
@@ -102,37 +123,80 @@ export default function AuditDetailsModal({ isOpen, onClose, audit, area, onUpda
   };
 
   return (
-    <div className="fixed inset-0 bg-[#0f172a]/40 backdrop-blur-xs flex items-center justify-center z-50 p-4 overflow-y-auto transition-all animate-fadeIn print:p-0 print:bg-white print:relative print:z-0">
-      {/* Print styles */}
+    <div className="fixed inset-0 bg-[#0f172a]/40 backdrop-blur-xs flex items-center justify-center z-50 p-4 overflow-y-auto transition-all animate-fadeIn print:p-0 print:bg-white print:static print:block print:overflow-visible print:z-auto">
+      {/* High-fidelity Print styles */}
       <style dangerouslySetInnerHTML={{ __html: `
         @media print {
-          body > * {
-            visibility: hidden !important;
+          @page {
+            size: A4 portrait;
+            margin: 10mm 12mm;
+          }
+          html, body {
+            background-color: #ffffff !important;
+            color: #0f172a !important;
+            margin: 0 !important;
+            padding: 0 !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+          }
+          /* Hide non-modal elements during print */
+          header, aside, #root > div > main > header, #root > div > aside {
+            display: none !important;
+          }
+          body * {
+            visibility: hidden;
           }
           #audit-print-modal, #audit-print-modal * {
-            visibility: visible !important;
+            visibility: visible;
           }
           #audit-print-modal {
             position: absolute !important;
             left: 0 !important;
             top: 0 !important;
             width: 100% !important;
-            border: none !important;
-            box-shadow: none !important;
+            max-width: 100% !important;
             margin: 0 !important;
             padding: 0 !important;
+            border: 1px solid #e2e8f0 !important;
+            border-radius: 12px !important;
+            box-shadow: none !important;
+            background: #ffffff !important;
+            overflow: visible !important;
+            page-break-inside: avoid;
+          }
+          .print-scroll-expand {
+            max-height: none !important;
+            overflow: visible !important;
+          }
+          .print-avoid-break {
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
+          }
+          .print-show-block {
+            display: block !important;
+          }
+          .print-show-flex {
+            display: flex !important;
+          }
+          * {
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
           }
         }
       `}} />
-      <div id="audit-print-modal" className="bg-white rounded-xl border border-[#e2e8f0] shadow-xl w-full max-w-2xl overflow-hidden animate-scaleIn print:border-none print:shadow-none print:w-full">
+      <div id="audit-print-modal" className="bg-white rounded-xl border border-[#e2e8f0] shadow-xl w-full max-w-2xl overflow-hidden animate-scaleIn print:border print:border-[#cbd5e1] print:shadow-none print:w-full print:rounded-xl">
         {/* Header */}
-        <div className="px-6 py-4 border-b border-[#e2e8f0] flex justify-between items-center bg-[#f8fafc] print:bg-transparent print:border-b-2">
-          <div>
-            <h3 className="text-base font-bold text-[#0f172a] flex items-center gap-2">
-              <span className="material-symbols-outlined text-primary text-xl">fact_check</span>
-              Relatório Detalhado de Auditoria 5S
-            </h3>
-            <p className="text-xs text-[#64748b]">ID da Auditoria: {audit.id}</p>
+        <div className="px-6 py-4 border-b border-[#e2e8f0] flex justify-between items-center bg-[#f8fafc] print:bg-[#f8fafc] print:border-b-2">
+          <div className="flex items-center gap-3">
+            <div className="w-9 h-9 rounded-lg bg-blue-600 text-white flex items-center justify-center font-black text-sm shadow-xs print:bg-blue-600 print:text-white">
+              5S
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-[#0f172a] flex items-center gap-2">
+                Relatório Detalhado de Auditoria 5S
+              </h3>
+              <p className="text-xs text-[#64748b]">ID da Auditoria: <span className="font-mono font-bold text-slate-700">{audit.id}</span></p>
+            </div>
           </div>
           <div className="flex items-center gap-2 print:hidden">
             {onDeleteAudit && (
@@ -148,6 +212,7 @@ export default function AuditDetailsModal({ isOpen, onClose, audit, area, onUpda
             <button
               onClick={onClose}
               className="p-1.5 hover:bg-[#eceef0] rounded-lg text-[#64748b] hover:text-[#0f172a] transition-all cursor-pointer"
+              title="Fechar"
             >
               <span className="material-symbols-outlined text-lg">close</span>
             </button>
@@ -155,19 +220,59 @@ export default function AuditDetailsModal({ isOpen, onClose, audit, area, onUpda
         </div>
 
         {/* Content */}
-        <div className="p-6 space-y-6 max-h-[80vh] overflow-y-auto print:max-h-none print:overflow-visible">
+        <div className="p-6 space-y-6 max-h-[80vh] overflow-y-auto print:max-h-none print:overflow-visible print:p-6 print:space-y-5 print-scroll-expand">
           {/* Top Info Grid */}
-          <div className="grid grid-cols-3 gap-4 border border-[#e2e8f0] rounded-xl p-4 bg-[#f8fafc] print:grid-cols-3 print:bg-transparent">
+          <div className="grid grid-cols-3 gap-4 border border-[#e2e8f0] rounded-xl p-4 bg-[#f8fafc] print:grid-cols-3 print:bg-[#f8fafc] print-avoid-break">
             <div>
               <p className="text-[10px] font-bold text-[#64748b] uppercase tracking-wider">Área Auditada</p>
               <p className="text-sm font-bold text-[#0f172a] mt-0.5">{area?.name || 'Área Desconhecida'}</p>
               <p className="text-xs text-[#64748b]">{area?.department}</p>
+              <p className="text-[10px] text-slate-500 mt-1">Líder: <strong className="text-slate-700">{area?.manager || '-'}</strong></p>
             </div>
             <div>
               <p className="text-[10px] font-bold text-[#64748b] uppercase tracking-wider">Auditor / Supervisor</p>
-              <p className="text-sm font-bold text-[#0f172a] mt-0.5">{audit.auditor}</p>
-              {!isEditingDate ? (
+              {!isEditingAuditor ? (
                 <div className="flex items-center gap-1.5 mt-0.5">
+                  <p className="text-sm font-bold text-[#0f172a]">{audit.auditor}</p>
+                  {onUpdateAuditAuditor && (
+                    <button
+                      onClick={() => setIsEditingAuditor(true)}
+                      className="text-[11px] text-blue-600 hover:text-blue-800 underline font-extrabold flex items-center gap-0.5 print:hidden cursor-pointer ml-1"
+                      title="Alterar o auditor responsável"
+                    >
+                      <span className="material-symbols-outlined text-xs">edit</span>
+                      Alterar
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div className="mt-1 flex items-center gap-1.5 print:hidden">
+                  <input
+                    type="text"
+                    value={editingAuditorValue}
+                    onChange={(e) => setEditingAuditorValue(e.target.value)}
+                    placeholder="Nome do Auditor"
+                    className="text-xs border border-blue-400 rounded px-2 py-1 bg-white text-black font-semibold focus:outline-none w-full max-w-[170px]"
+                    autoFocus
+                  />
+                  <button
+                    onClick={handleSaveAuditor}
+                    className="bg-blue-600 text-white text-[10px] font-black px-2 py-1 rounded hover:bg-blue-700 cursor-pointer shadow-xs"
+                  >
+                    Salvar
+                  </button>
+                  <button
+                    onClick={() => setIsEditingAuditor(false)}
+                    className="bg-slate-200 text-slate-700 text-[10px] font-bold px-2 py-1 rounded hover:bg-slate-300 cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                </div>
+              )}
+
+              {/* Date with edit option */}
+              {!isEditingDate ? (
+                <div className="flex items-center gap-1.5 mt-1">
                   <p className="text-xs text-[#64748b]">Data: <span className="font-bold text-[#0f172a]">{audit.date}</span></p>
                   {onUpdateAuditDate && (
                     <button
@@ -216,12 +321,15 @@ export default function AuditDetailsModal({ isOpen, onClose, audit, area, onUpda
                   </span>
                 )}
               </div>
+              <p className="text-[10px] text-slate-500 mt-1 font-semibold">
+                Status: <strong className="text-slate-800">{audit.status}</strong>
+              </p>
             </div>
           </div>
 
           {/* Justified Audit Explanation Banner */}
           {(audit.isJustified || audit.status === 'Justificada') && (
-            <div className="p-4 bg-[#fffbeb] border border-[#fef3c7] rounded-xl text-amber-900 space-y-2">
+            <div className="p-4 bg-[#fffbeb] border border-[#fef3c7] rounded-xl text-amber-900 space-y-2 print-avoid-break">
               <div className="flex items-center gap-2 text-amber-800 font-bold text-xs uppercase tracking-wider">
                 <span className="material-symbols-outlined text-base text-amber-600">verified</span>
                 Auditoria Não Realizada — Justificativa Operacional Aprovada
@@ -237,7 +345,7 @@ export default function AuditDetailsModal({ isOpen, onClose, audit, area, onUpda
 
           {/* Pillars Breakdown - Only show if not justified */}
           {!(audit.isJustified || audit.status === 'Justificada') && (
-            <div className="space-y-3">
+            <div className="space-y-3 print-avoid-break">
               <h4 className="text-xs font-bold text-[#0f172a] uppercase tracking-wider border-b pb-1">
                 Avaliação por Pilar 5S
               </h4>
@@ -249,7 +357,7 @@ export default function AuditDetailsModal({ isOpen, onClose, audit, area, onUpda
                     <div key={key} className="p-3 flex items-center justify-between gap-4 hover:bg-[#f8fafc] transition-all">
                       <div>
                         <div className="flex items-center gap-2">
-                          <span className="bg-[#0f172a] text-white text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded tracking-wide">
+                          <span className="bg-[#0f172a] text-white text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded tracking-wide print:bg-[#0f172a] print:text-white">
                             {p.title}
                           </span>
                           <span className="text-xs font-bold text-[#0f172a]">{p.subtitle}</span>
@@ -270,28 +378,33 @@ export default function AuditDetailsModal({ isOpen, onClose, audit, area, onUpda
 
           {/* Question-level inspection checklist if answers exist */}
           {audit.answers && (
-            <div className="space-y-3">
-              <h4 className="text-xs font-bold text-[#0f172a] uppercase tracking-wider border-b pb-1">
-                Itens de Inspeção Detalhados
+            <div className="space-y-3 print-avoid-break">
+              <h4 className="text-xs font-bold text-[#0f172a] uppercase tracking-wider border-b pb-1 flex justify-between items-center">
+                <span>Itens de Inspeção Detalhados</span>
+                <span className="text-[10px] font-medium text-slate-500">
+                  {Object.keys(audit.answers).length} itens avaliados
+                </span>
               </h4>
-              <div className="max-h-[220px] overflow-y-auto border border-[#e2e8f0] rounded-xl divide-y bg-[#f8fafc] text-xs">
+              <div className="max-h-[220px] print:max-h-none overflow-y-auto print:overflow-visible border border-[#e2e8f0] rounded-xl divide-y bg-[#f8fafc] text-xs">
                 {(() => {
                   const template = getTemplateForArea(audit.areaId, area?.department || '');
                   return template.questions.map((q) => {
                     const ans = audit.answers?.[q.id];
                     if (!ans) return null;
                     const isPositive = ans === q.positiveAnswer;
-                    const pillarEmojis: Record<string, string> = {
-                      seiri: '🟥',
-                      seiton: '🟦',
-                      seiso: '📘',
-                      seiketsu: '🟩',
-                      shitsuke: '🟨'
+                    const pillarTagMap: Record<string, string> = {
+                      seiri: '1S',
+                      seiton: '2S',
+                      seiso: '3S',
+                      seiketsu: '4S',
+                      shitsuke: '5S'
                     };
                     return (
-                      <div key={q.id} className="p-2.5 flex items-start justify-between gap-4 hover:bg-[#fafbfb] transition-all bg-white">
+                      <div key={q.id} className="p-2.5 flex items-start justify-between gap-4 hover:bg-[#fafbfb] transition-all bg-white print-avoid-break">
                         <div className="flex gap-2 items-start">
-                          <span className="shrink-0 text-xs mt-0.5" title={q.pillar.toUpperCase()}>{pillarEmojis[q.pillar]}</span>
+                          <span className="shrink-0 text-[10px] font-black font-mono bg-slate-100 border border-slate-300 px-1.5 py-0.5 rounded text-slate-700 mt-0.5">
+                            {pillarTagMap[q.pillar] || q.pillar.toUpperCase()}
+                          </span>
                           <span className="text-[#334155] font-semibold leading-normal">{q.text}</span>
                         </div>
                         <span className={`text-[10px] font-black px-2.5 py-0.5 rounded-md uppercase shrink-0 ${
@@ -310,7 +423,7 @@ export default function AuditDetailsModal({ isOpen, onClose, audit, area, onUpda
           )}
 
           {/* Observations and Image Row */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 print:grid-cols-1 print:gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 print:grid-cols-2 print:gap-4 print-avoid-break">
             {/* Observations */}
             <div className="space-y-2">
               <h4 className="text-xs font-bold text-[#0f172a] uppercase tracking-wider border-b pb-1">
@@ -331,14 +444,30 @@ export default function AuditDetailsModal({ isOpen, onClose, audit, area, onUpda
                   src={audit.photoUrl || area?.visualReferenceUrl}
                   alt="Evidência da Auditoria"
                   className="w-full h-full object-cover"
+                  referrerPolicy="no-referrer"
+                  crossOrigin="anonymous"
                 />
-                <div className="absolute bottom-0 inset-x-0 bg-black/60 py-1.5 px-3 flex justify-between items-center">
+                <div className="absolute bottom-0 inset-x-0 bg-black/60 py-1.5 px-3 flex justify-between items-center print:bg-black/80">
                   <span className="text-[10px] text-white font-medium">
                     {audit.photoUrl ? 'Foto Real Anexada' : 'Padrão Visual de Referência'}
                   </span>
-                  <span className="text-[9px] text-[#94a3b8]">Padrão Operacional 5S</span>
+                  <span className="text-[9px] text-[#cbd5e1]">Padrão Operacional 5S</span>
                 </div>
               </div>
+            </div>
+          </div>
+
+          {/* Signatures for Print version */}
+          <div className="hidden print:grid print:grid-cols-2 gap-8 pt-8 border-t border-slate-300 print-avoid-break mt-6">
+            <div className="text-center space-y-1">
+              <div className="border-b border-slate-400 w-4/5 mx-auto h-8"></div>
+              <p className="text-xs font-bold text-slate-800">{audit.auditor}</p>
+              <p className="text-[10px] text-slate-500 uppercase">Auditor / Supervisor Responsável</p>
+            </div>
+            <div className="text-center space-y-1">
+              <div className="border-b border-slate-400 w-4/5 mx-auto h-8"></div>
+              <p className="text-xs font-bold text-slate-800">{area?.manager || 'Líder da Área'}</p>
+              <p className="text-[10px] text-slate-500 uppercase">Responsável pela Área / Setor</p>
             </div>
           </div>
         </div>
@@ -348,22 +477,22 @@ export default function AuditDetailsModal({ isOpen, onClose, audit, area, onUpda
           <div className="flex gap-2">
             <button
               onClick={handlePrint}
-              className="py-2 px-4 border border-[#cbd5e1] text-xs font-bold text-[#475569] rounded-lg hover:bg-[#eceef0] transition-all flex items-center gap-1.5 bg-white"
+              className="py-2 px-4 border border-[#cbd5e1] text-xs font-bold text-[#475569] rounded-lg hover:bg-[#eceef0] transition-all flex items-center gap-1.5 bg-white cursor-pointer shadow-2xs"
             >
-              <span className="material-symbols-outlined text-sm">print</span>
+              <span className="material-symbols-outlined text-sm text-blue-600">print</span>
               Imprimir Relatório
             </button>
             <button
               onClick={handleExportCSV}
-              className="py-2 px-4 border border-[#cbd5e1] text-xs font-bold text-[#475569] rounded-lg hover:bg-[#eceef0] transition-all flex items-center gap-1.5 bg-white"
+              className="py-2 px-4 border border-[#cbd5e1] text-xs font-bold text-[#475569] rounded-lg hover:bg-[#eceef0] transition-all flex items-center gap-1.5 bg-white cursor-pointer shadow-2xs"
             >
-              <span className="material-symbols-outlined text-sm">download</span>
+              <span className="material-symbols-outlined text-sm text-emerald-600">download</span>
               Extrair Relatório (CSV)
             </button>
           </div>
           <button
             onClick={onClose}
-            className="py-2 px-5 bg-[#0f172a] text-white text-xs font-bold rounded-lg hover:opacity-90 active:scale-98 transition-all"
+            className="py-2 px-5 bg-[#0f172a] text-white text-xs font-bold rounded-lg hover:opacity-90 active:scale-98 transition-all cursor-pointer"
           >
             Fechar Relatório
           </button>
@@ -372,3 +501,4 @@ export default function AuditDetailsModal({ isOpen, onClose, audit, area, onUpda
     </div>
   );
 }
+
