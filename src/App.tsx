@@ -456,18 +456,59 @@ export default function App() {
     ? audits
     : audits.filter(a => getAuditMonthYearLabel(a.date) === selectedMonthFilter);
 
-  // Average company-wide score
+  // Evaluated audits (excluding justified/dispensadas from score averages)
+  const evaluableDashboardAudits = dashboardAudits.filter(a => !a.isJustified && a.status !== 'Justificada');
+
+  // Average company-wide score (excludes justified)
   const companyScore = Math.round(
-    dashboardAudits.length > 0
-      ? (dashboardAudits.reduce((acc, curr) => acc + curr.percentage, 0) / dashboardAudits.length)
+    evaluableDashboardAudits.length > 0
+      ? (evaluableDashboardAudits.reduce((acc, curr) => acc + curr.percentage, 0) / evaluableDashboardAudits.length)
       : 0
   );
 
-  // Latest audit details
-  const latestAudit = audits[0];
-
   const currentMonth = new Date().getMonth(); // 0-11
   const currentYear = new Date().getFullYear();
+
+  // Latest audited month calculation
+  const latestAuditedMonthLabel = useMemo(() => {
+    if (selectedMonthFilter !== 'Todos') return selectedMonthFilter;
+    if (availableMonths.length > 0) {
+      return availableMonths[availableMonths.length - 1];
+    }
+    return `${monthNamesPT[currentMonth]}/${currentYear}`;
+  }, [selectedMonthFilter, availableMonths, currentMonth, currentYear]);
+
+  // Audits in the latest audited month (excluding justified)
+  const latestMonthAudits = useMemo(() => {
+    return audits.filter(a => {
+      if (a.isJustified || a.status === 'Justificada') return false;
+      return getAuditMonthYearLabel(a.date) === latestAuditedMonthLabel;
+    });
+  }, [audits, latestAuditedMonthLabel]);
+
+  // Average general audit score of the latest month
+  const latestMonthScore = useMemo(() => {
+    if (latestMonthAudits.length === 0) return 0;
+    const total = latestMonthAudits.reduce((acc, curr) => acc + curr.percentage, 0);
+    return Math.round(total / latestMonthAudits.length);
+  }, [latestMonthAudits]);
+
+  // Most recent audit date in the month
+  const latestMonthMostRecentAudit = useMemo(() => {
+    if (latestMonthAudits.length === 0) return null;
+    return [...latestMonthAudits].sort((a, b) => {
+      const [da, ma, ya] = a.date.split('/').map(Number);
+      const [db, mb, yb] = b.date.split('/').map(Number);
+      const dateA = new Date(ya || 2026, (ma || 1) - 1, da || 1).getTime();
+      const dateB = new Date(yb || 2026, (mb || 1) - 1, db || 1).getTime();
+      return dateB - dateA;
+    })[0];
+  }, [latestMonthAudits]);
+
+  const latestMonthStatus = latestMonthScore >= 80 ? 'Conforme' : latestMonthScore >= 60 ? 'Alerta' : 'Crítico';
+
+  // Latest single audit details for fallback
+  const latestAudit = audits.find(a => !a.isJustified && a.status !== 'Justificada') || audits[0];
 
   const auditsThisMonth = audits.filter(a => {
     const my = getMonthAndYearFromDateStr(a.date);
@@ -475,16 +516,16 @@ export default function App() {
   });
 
   // Compliance rate: percentage of audits with score >= 70% (35/50)
-  const complianceRate = dashboardAudits.length > 0
-    ? Number(((dashboardAudits.filter(a => a.percentage >= 70).length / dashboardAudits.length) * 100).toFixed(1))
+  const complianceRate = evaluableDashboardAudits.length > 0
+    ? Number(((evaluableDashboardAudits.filter(a => a.percentage >= 70).length / evaluableDashboardAudits.length) * 100).toFixed(1))
     : 0;
 
   // Average per pillar
   const calculatePillarAverage = (key: keyof AuditScores) => {
-    if (dashboardAudits.length === 0) return 0;
-    const sum = dashboardAudits.reduce((acc, curr) => acc + curr.scores[key], 0);
+    if (evaluableDashboardAudits.length === 0) return 0;
+    const sum = evaluableDashboardAudits.reduce((acc, curr) => acc + curr.scores[key], 0);
     // Convert 0-10 score to 0-100 percentage
-    return Math.round((sum / (dashboardAudits.length * 10)) * 100);
+    return Math.round((sum / (evaluableDashboardAudits.length * 10)) * 100);
   };
 
   const pillarAverages = {
@@ -507,7 +548,7 @@ export default function App() {
   const nonVehicleTopCandidates = areas
     .filter(area => area.department !== 'Veículos')
     .map(area => {
-      const areaAudits = dashboardAudits.filter(a => a.areaId === area.id);
+      const areaAudits = evaluableDashboardAudits.filter(a => a.areaId === area.id);
       if (areaAudits.length === 0) return { ...area, avgScore: -1 };
       const sum = areaAudits.reduce((acc, curr) => acc + curr.percentage, 0);
       return { ...area, avgScore: Math.round(sum / areaAudits.length) };
@@ -517,7 +558,7 @@ export default function App() {
   const vehicleTopCandidates = vehicleCategories.map(category => {
     const categoryAreas = areas.filter(a => a.department === 'Veículos' && a.name.toUpperCase().includes(category.key.toUpperCase()));
     const categoryAreaIds = categoryAreas.map(a => a.id);
-    const categoryAudits = dashboardAudits.filter(a => categoryAreaIds.includes(a.areaId));
+    const categoryAudits = evaluableDashboardAudits.filter(a => categoryAreaIds.includes(a.areaId));
     
     if (categoryAudits.length === 0) {
       return {
@@ -593,13 +634,6 @@ export default function App() {
   const handleNewAuditSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
-    const total = (Object.values(formScores) as number[]).reduce((a, b) => a + b, 0);
-    const percentage = (total / 50) * 100;
-
-    let status: 'Conforme' | 'Alerta' | 'Crítico' = 'Conforme';
-    if (percentage < 60) status = 'Crítico';
-    else if (percentage < 80) status = 'Alerta';
-
     let formattedDate = formDate;
     if (formDate && formDate.includes('-')) {
       const [y, m, d] = formDate.split('-');
@@ -607,6 +641,29 @@ export default function App() {
         formattedDate = `${d.padStart(2, '0')}/${m.padStart(2, '0')}/${y}`;
       }
     }
+
+    // Check if an audit already exists for this area in the same month/year (1 audit per area per month rule)
+    const targetMonthYear = getMonthAndYearFromDateStr(formattedDate);
+    const existingAuditInSameMonth = audits.find(a => {
+      if (a.areaId !== formAreaId) return false;
+      if (a.isJustified || a.status === 'Justificada') return false;
+      const my = getMonthAndYearFromDateStr(a.date);
+      return my && targetMonthYear && my.month === targetMonthYear.month && my.year === targetMonthYear.year;
+    });
+
+    if (existingAuditInSameMonth) {
+      const targetAreaName = areas.find(a => a.id === formAreaId)?.name || 'Área';
+      const monthLabel = targetMonthYear ? `${monthNamesPT[targetMonthYear.month]}/${targetMonthYear.year}` : 'neste mês';
+      triggerToast(`Limite Mensal: "${targetAreaName}" já possui auditoria realizada em ${existingAuditInSameMonth.date} (${monthLabel}).`);
+      return;
+    }
+
+    const total = (Object.values(formScores) as number[]).reduce((a, b) => a + b, 0);
+    const percentage = (total / 50) * 100;
+
+    let status: 'Conforme' | 'Alerta' | 'Crítico' = 'Conforme';
+    if (percentage < 60) status = 'Crítico';
+    else if (percentage < 80) status = 'Alerta';
 
     const newAudit: Audit = {
       id: `audit-${Date.now()}`,
@@ -687,7 +744,7 @@ export default function App() {
   };
 
   const handleDeleteAudit = (auditId: string) => {
-    if (confirm('Tem certeza que deseja remover esta auditoria? Isso recalculará todas as médias de conformidade.')) {
+    if (confirm('Tem certeza que deseja remover este registro de auditoria?')) {
       const deletedAudit = audits.find(a => a.id === auditId);
       setAudits(prev => {
         const nextAudits = prev.filter(a => a.id !== auditId);
@@ -718,7 +775,7 @@ export default function App() {
         });
       }
 
-      triggerToast('Auditoria excluída com sucesso.');
+      triggerToast('Registro de auditoria excluído com sucesso.');
     }
   };
 
@@ -749,38 +806,70 @@ export default function App() {
     triggerToast('Próxima auditoria agendada!');
   };
 
-  const getJustificationKey = (areaId: string) => `${areaId}_${currentMonth}_${currentYear}`;
+  const getJustificationKey = (areaId: string, monthIdx = currentMonth, year = currentYear) => `${areaId}_${monthIdx}_${year}`;
 
-  const handleSaveJustification = (areaId: string) => {
-    const text = tempJustifications[areaId]?.trim();
-    const key = getJustificationKey(areaId);
-    
-    setPendingJustifications(prev => {
-      const updated = { ...prev };
-      if (text) {
-        updated[key] = text;
-      } else {
-        delete updated[key];
+  const handleSaveJustification = (areaId: string, customText?: string) => {
+    const text = (customText || tempJustifications[areaId])?.trim();
+    if (!text) return;
+
+    const targetArea = areas.find(a => a.id === areaId);
+    if (!targetArea) return;
+
+    // Determine target month and year based on selectedMonthFilter or current date
+    const targetPeriodLabel = selectedMonthFilter !== 'Todos' ? selectedMonthFilter : `${monthNamesPT[currentMonth]}/${currentYear}`;
+    let dateForAudit = new Date().toLocaleDateString('pt-BR');
+
+    if (targetPeriodLabel) {
+      const parts = targetPeriodLabel.split('/');
+      if (parts.length === 2) {
+        const mIdx = monthNamesPT.indexOf(parts[0]);
+        const yr = parseInt(parts[1], 10);
+        if (mIdx >= 0 && !isNaN(yr)) {
+          const today = new Date();
+          if (mIdx === today.getMonth() && yr === today.getFullYear()) {
+            dateForAudit = today.toLocaleDateString('pt-BR');
+          } else {
+            dateForAudit = `01/${String(mIdx + 1).padStart(2, '0')}/${yr}`;
+          }
+        }
       }
-      return updated;
-    });
-    
-    triggerToast('Justificativa salva com sucesso!');
-  };
+    }
 
-  const handleClearJustification = (areaId: string) => {
-    const key = getJustificationKey(areaId);
-    setPendingJustifications(prev => {
-      const updated = { ...prev };
-      delete updated[key];
-      return updated;
-    });
+    const newJustifiedAudit: Audit = {
+      id: `justified-${Date.now()}-${areaId}`,
+      date: dateForAudit,
+      areaId: areaId,
+      auditor: currentUser.name || 'Supervisor 5S',
+      scores: { seiri: 0, seiton: 0, seiso: 0, seiketsu: 0, shitsuke: 0 },
+      totalScore: 0,
+      percentage: 0,
+      comments: `[Justificativa de Não Realização]: ${text}`,
+      status: 'Justificada',
+      isJustified: true,
+      justificationReason: text
+    };
+
+    setAudits(prev => [newJustifiedAudit, ...prev]);
+    if (isSupabaseConfigured) {
+      saveAudit(newJustifiedAudit);
+    }
+
     setTempJustifications(prev => {
       const updated = { ...prev };
       delete updated[areaId];
       return updated;
     });
-    triggerToast('Justificativa removida.');
+
+    triggerToast(`Justificativa registrada para "${targetArea.name}". Área concluída no ciclo e arquivada no histórico geral.`);
+  };
+
+  const handleClearJustification = (areaId: string) => {
+    setTempJustifications(prev => {
+      const updated = { ...prev };
+      delete updated[areaId];
+      return updated;
+    });
+    triggerToast('Campo de justificativa limpo.');
   };
 
   const triggerToast = (message: string) => {
@@ -874,23 +963,47 @@ export default function App() {
   // Filtered action plans (also filtered by period using selectedMonthFilter)
   // Helper to resolve main operational area key for an action plan
   const getPlanMainAreaKey = (plan: PendingAction, areasList: Area[]): string => {
-    const areaObj = areasList.find((a) => a.id === plan.areaId || a.name === plan.areaName);
+    const areaObj = areasList.find((a) => a.id === plan.areaId || a.name.toLowerCase() === plan.areaName.toLowerCase());
     const dept = (areaObj?.department || '').toLowerCase();
     const areaName = (plan.areaName || '').toLowerCase();
 
-    if (dept.includes('admin') || dept.includes('escrit') || areaName.includes('admin') || areaName.includes('escrit')) {
-      return 'Administrativo';
-    }
-    if (dept.includes('armaz') || dept.includes('estoq') || areaName.includes('doca') || areaName.includes('armaz')) {
-      return 'Armazém';
-    }
-    if (dept.includes('banheir') || dept.includes('sanit') || dept.includes('vesti') || areaName.includes('banheir')) {
-      return 'Banheiros';
-    }
-    if (dept.includes('veíc') || dept.includes('veic') || dept.includes('frota') || areaName.includes('placa') || areaName.includes('motos') || areaName.includes('utilit')) {
+    if (
+      dept.includes('veíc') || dept.includes('veic') || dept.includes('frota') ||
+      areaName.includes('placa') || areaName.includes('caminh') || areaName.includes('carret') ||
+      areaName.includes('carro') || areaName.includes('moto') || areaName.includes('empilhadeira') ||
+      areaName.includes('cavalo') || areaName.includes('truck') || areaName.includes('van') ||
+      areaName.includes('veíc') || areaName.includes('veic')
+    ) {
       return 'Veículos';
     }
-    return 'Outros';
+
+    if (
+      dept.includes('banheir') || dept.includes('sanit') || dept.includes('vesti') ||
+      areaName.includes('banheir') || areaName.includes('sanit') || areaName.includes('vesti') ||
+      areaName.includes('lavat') || areaName.includes('wc')
+    ) {
+      return 'Banheiros';
+    }
+
+    if (
+      dept.includes('armaz') || dept.includes('estoq') || dept.includes('logíst') || dept.includes('logist') ||
+      areaName.includes('doca') || areaName.includes('armaz') || areaName.includes('estoq') ||
+      areaName.includes('palet') || areaName.includes('recebimento') || areaName.includes('expedição') ||
+      areaName.includes('expedicao') || areaName.includes('cross') || areaName.includes('rua ')
+    ) {
+      return 'Armazém';
+    }
+
+    if (
+      dept.includes('admin') || dept.includes('escrit') || dept.includes('reun') || dept.includes('rh') ||
+      areaName.includes('admin') || areaName.includes('escrit') || areaName.includes('sala') ||
+      areaName.includes('recepção') || areaName.includes('recepcao') || areaName.includes('reuni') ||
+      areaName.includes('copa') || areaName.includes('refeit')
+    ) {
+      return 'Administrativo';
+    }
+
+    return 'Administrativo';
   };
 
   const filteredPlans = pendingActions.filter((plan) => {
@@ -988,7 +1101,7 @@ export default function App() {
   };
 
   const getAreaAverageScore = (areaId: string) => {
-    const areaAudits = dashboardAudits.filter(a => a.areaId === areaId);
+    const areaAudits = evaluableDashboardAudits.filter(a => a.areaId === areaId);
     if (areaAudits.length === 0) return 0;
     const sum = areaAudits.reduce((acc, curr) => acc + curr.percentage, 0);
     return Math.round(sum / areaAudits.length);
@@ -996,7 +1109,7 @@ export default function App() {
 
   const getDepartmentAverageScore = (deptName: string) => {
     const deptAreaIds = areas.filter(a => a.department.toLowerCase() === deptName.toLowerCase()).map(a => a.id);
-    const deptAudits = dashboardAudits.filter(a => deptAreaIds.includes(a.areaId));
+    const deptAudits = evaluableDashboardAudits.filter(a => deptAreaIds.includes(a.areaId));
     if (deptAudits.length === 0) return 0;
     const sum = deptAudits.reduce((acc, curr) => acc + curr.percentage, 0);
     return Math.round(sum / deptAudits.length);
@@ -1008,7 +1121,7 @@ export default function App() {
 
   const getDepartmentAveragePillars = (dept: string) => {
     const deptAreaIds = areas.filter(a => a.department.toLowerCase() === dept.toLowerCase()).map(a => a.id);
-    const deptAudits = dashboardAudits.filter(a => deptAreaIds.includes(a.areaId));
+    const deptAudits = evaluableDashboardAudits.filter(a => deptAreaIds.includes(a.areaId));
     if (deptAudits.length === 0) {
       return { seiri: 10, seiton: 10, seiso: 10, seiketsu: 10, shitsuke: 10 };
     }
@@ -1691,36 +1804,47 @@ CREATE TABLE IF NOT EXISTS pending_actions (
                   {/* Card with Last Audit and Month's Audit values */}
                   <div className="bg-white p-6 rounded-xl border border-[#e2e8f0] shadow-xs flex flex-col justify-between">
                     <div className="flex justify-between items-start mb-4">
-                      <h3 className="text-xs font-bold text-[#45464d] uppercase tracking-wider">Acompanhamento de Auditorias</h3>
+                      <div>
+                        <h3 className="text-xs font-bold text-[#45464d] uppercase tracking-wider">Acompanhamento de Auditorias</h3>
+                        <p className="text-[10px] text-[#64748b] mt-0.5 font-medium">Consolidado Geral: {latestAuditedMonthLabel}</p>
+                      </div>
                       <div className="p-1.5 bg-[#f0f9ff] text-[#3b82f6] rounded-lg">
                         <span className="material-symbols-outlined text-lg">analytics</span>
                       </div>
                     </div>
 
                     <div className="space-y-4">
-                      <span className="text-[10px] font-bold text-[#64748b] uppercase tracking-wider block">Última Auditoria Geral</span>
-                      {latestAudit ? (
+                      <span className="text-[10px] font-bold text-[#64748b] uppercase tracking-wider block">
+                        Auditoria Geral do Último Mês ({latestAuditedMonthLabel})
+                      </span>
+                      {latestMonthAudits.length > 0 ? (
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                           <div className="flex items-baseline gap-2">
-                            <span className="text-5xl font-black font-mono text-[#10b981]">
-                              {latestAudit.percentage}%
+                            <span className={`text-5xl font-black font-mono ${
+                              latestMonthScore >= 80 ? 'text-[#10b981]' : latestMonthScore >= 60 ? 'text-[#f59e0b]' : 'text-[#ef4444]'
+                            }`}>
+                              {latestMonthScore}%
                             </span>
                           </div>
                           <div className="space-y-1.5 text-xs text-[#64748b] bg-[#f8fafc] p-3 rounded-xl border border-[#e2e8f0] min-w-[200px]">
                             <p className="flex items-center gap-1 justify-between">
-                              <span className="font-bold text-black">Data:</span> 
-                              <span>{latestAudit.date}</span>
+                              <span className="font-bold text-black">Mês de Referência:</span> 
+                              <span className="font-medium text-slate-800">{latestAuditedMonthLabel}</span>
                             </p>
                             <p className="flex items-center gap-1 justify-between">
-                              <span className="font-bold text-black">Status:</span> 
+                              <span className="font-bold text-black">Áreas Avaliadas:</span> 
+                              <span className="font-mono font-bold text-slate-800">{latestMonthAudits.length} áreas</span>
+                            </p>
+                            <p className="flex items-center gap-1 justify-between">
+                              <span className="font-bold text-black">Status Geral:</span> 
                               <span className={`px-2.5 py-0.5 text-[9px] font-black rounded-full border ${
-                                latestAudit.status === 'Conforme'
+                                latestMonthStatus === 'Conforme'
                                   ? 'bg-[#ecfdf5] text-[#047857] border-[#a7f3d0]'
-                                  : latestAudit.status === 'Alerta'
+                                  : latestMonthStatus === 'Alerta'
                                   ? 'bg-[#fffbeb] text-[#b45309] border-[#fde68a]'
                                   : 'bg-[#fef2f2] text-[#b91c1c] border-[#fecaca]'
                               }`}>
-                                {latestAudit.status}
+                                {latestMonthStatus}
                               </span>
                             </p>
                           </div>
@@ -1874,23 +1998,75 @@ CREATE TABLE IF NOT EXISTS pending_actions (
 
             {/* --- Tab 5: Histórico Geral de Auditorias view --- */}
             {activeTab === 'historico' && (() => {
-              const pendingAreasThisMonth = areas.filter(area => {
+              const targetPeriodLabel = selectedMonthFilter !== 'Todos' ? selectedMonthFilter : `${monthNamesPT[currentMonth]}/${currentYear}`;
+
+              const pendingAreasThisPeriod = areas.filter(area => {
                 const areaAudits = audits.filter(a => a.areaId === area.id);
-                const hasAuditThisMonth = areaAudits.some(a => {
-                  const my = getMonthAndYearFromDateStr(a.date);
-                  return my && my.month === currentMonth && my.year === currentYear;
+                const hasAuditInPeriod = areaAudits.some(a => {
+                  return getAuditMonthYearLabel(a.date) === targetPeriodLabel;
                 });
-                return !hasAuditThisMonth;
+                return !hasAuditInPeriod;
               });
 
-              const filteredPendingAreas = pendingAreasThisMonth.filter(area => {
+              const completedAuditsInPeriod = audits.filter(a => getAuditMonthYearLabel(a.date) === targetPeriodLabel);
+              const evaluatedCountInPeriod = completedAuditsInPeriod.filter(a => !a.isJustified && a.status !== 'Justificada').length;
+              const justifiedCountInPeriod = completedAuditsInPeriod.filter(a => a.isJustified || a.status === 'Justificada').length;
+
+              // Duplicate audits calculation for current filtered period
+              const duplicateAreaGroups = (() => {
+                if (selectedMonthFilter !== 'Todos') {
+                  const periodAudits = audits.filter(a => getAuditMonthYearLabel(a.date) === targetPeriodLabel && !a.isJustified && a.status !== 'Justificada');
+                  const map = new Map<string, Audit[]>();
+                  periodAudits.forEach(aud => {
+                    const list = map.get(aud.areaId) || [];
+                    list.push(aud);
+                    map.set(aud.areaId, list);
+                  });
+
+                  const result: { areaId: string; area: Area | undefined; monthLabel: string; audits: Audit[] }[] = [];
+                  map.forEach((auditList, areaId) => {
+                    if (auditList.length > 1) {
+                      result.push({
+                        areaId,
+                        area: areas.find(a => a.id === areaId),
+                        monthLabel: targetPeriodLabel,
+                        audits: [...auditList].sort((a, b) => b.date.localeCompare(a.date))
+                      });
+                    }
+                  });
+                  return result;
+                } else {
+                  const map = new Map<string, { areaId: string; monthLabel: string; audits: Audit[] }>();
+                  audits.filter(a => !a.isJustified && a.status !== 'Justificada').forEach(aud => {
+                    const monthLabel = getAuditMonthYearLabel(aud.date);
+                    const key = `${aud.areaId}_${monthLabel}`;
+                    if (!map.has(key)) {
+                      map.set(key, { areaId: aud.areaId, monthLabel, audits: [] });
+                    }
+                    map.get(key)!.audits.push(aud);
+                  });
+
+                  const result: { areaId: string; area: Area | undefined; monthLabel: string; audits: Audit[] }[] = [];
+                  map.forEach((item) => {
+                    if (item.audits.length > 1) {
+                      result.push({
+                        areaId: item.areaId,
+                        area: areas.find(a => a.id === item.areaId),
+                        monthLabel: item.monthLabel,
+                        audits: [...item.audits].sort((a, b) => b.date.localeCompare(a.date))
+                      });
+                    }
+                  });
+                  return result;
+                }
+              })();
+
+              const filteredPendingAreas = pendingAreasThisPeriod.filter(area => {
                 const matchesSearch = area.name.toLowerCase().includes(pendingSearchQuery.toLowerCase()) || 
                                       area.manager.toLowerCase().includes(pendingSearchQuery.toLowerCase());
                 const matchesDept = pendingDeptFilter === 'Todos' || area.department === pendingDeptFilter;
                 return matchesSearch && matchesDept;
               });
-
-              const currentMonthName = monthNamesPT[currentMonth];
 
               return (
                 <motion.div
@@ -1904,20 +2080,36 @@ CREATE TABLE IF NOT EXISTS pending_actions (
                   {/* Monthly Completion Status Overview Banner */}
                   <div className="bg-white p-5 rounded-xl border border-[#e2e8f0] shadow-xs flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
                     <div>
-                      <h3 className="text-sm font-bold text-[#0f172a] uppercase tracking-wider">Status do Planejamento Mensal ({currentMonthName}/{currentYear})</h3>
-                      <p className="text-xs text-[#64748b] mt-0.5">Visão do progresso de auditorias exigidas para as áreas operacionais no mês atual</p>
+                      <h3 className="text-sm font-bold text-[#0f172a] uppercase tracking-wider">
+                        Status do Planejamento Mensal ({targetPeriodLabel})
+                      </h3>
+                      <p className="text-xs text-[#64748b] mt-0.5">
+                        {selectedMonthFilter === 'Todos'
+                          ? `Visão do progresso de auditorias no mês atual (${targetPeriodLabel}). Utilize o filtro de período acima para navegar entre outros meses.`
+                          : `Visão do progresso de auditorias exigidas para as áreas operacionais no período filtrado (${targetPeriodLabel}).`}
+                      </p>
                     </div>
-                    <div className="flex items-center gap-3 w-full md:w-auto">
+                    <div className="flex items-center gap-3 w-full md:w-auto flex-wrap">
                       <div className="bg-[#ecfdf5] border border-[#a7f3d0] px-4 py-2 rounded-xl text-center flex-1 md:flex-none">
-                        <p className="text-[10px] font-black text-[#047857] uppercase tracking-wider font-sans">Concluídas</p>
-                        <p className="text-lg font-black font-mono text-[#047857] mt-0.5">{areas.length - pendingAreasThisMonth.length}</p>
+                        <p className="text-[10px] font-black text-[#047857] uppercase tracking-wider font-sans">Realizadas</p>
+                        <p className="text-lg font-black font-mono text-[#047857] mt-0.5">{evaluatedCountInPeriod}</p>
+                      </div>
+                      <div className="bg-amber-50 border border-amber-200 px-4 py-2 rounded-xl text-center flex-1 md:flex-none">
+                        <p className="text-[10px] font-black text-amber-800 uppercase tracking-wider font-sans">Justificadas</p>
+                        <p className="text-lg font-black font-mono text-amber-800 mt-0.5">{justifiedCountInPeriod}</p>
                       </div>
                       <div className="bg-[#fef2f2] border border-[#fecaca] px-4 py-2 rounded-xl text-center flex-1 md:flex-none">
                         <p className="text-[10px] font-black text-[#b91c1c] uppercase tracking-wider font-sans">Pendentes</p>
-                        <p className="text-lg font-black font-mono text-[#b91c1c] mt-0.5">{pendingAreasThisMonth.length}</p>
+                        <p className="text-lg font-black font-mono text-[#b91c1c] mt-0.5">{pendingAreasThisPeriod.length}</p>
                       </div>
+                      {duplicateAreaGroups.length > 0 && (
+                        <div className="bg-purple-50 border border-purple-200 px-4 py-2 rounded-xl text-center flex-1 md:flex-none">
+                          <p className="text-[10px] font-black text-purple-800 uppercase tracking-wider font-sans">Duplicadas</p>
+                          <p className="text-lg font-black font-mono text-purple-800 mt-0.5">{duplicateAreaGroups.length}</p>
+                        </div>
+                      )}
                       <div className="bg-[#eff6ff] border border-[#bfdbfe] px-4 py-2 rounded-xl text-center flex-1 md:flex-none">
-                        <p className="text-[10px] font-black text-[#1e40af] uppercase tracking-wider font-sans">Total Geral</p>
+                        <p className="text-[10px] font-black text-[#1e40af] uppercase tracking-wider font-sans">Total de Áreas</p>
                         <p className="text-lg font-black font-mono text-[#1e40af] mt-0.5">{areas.length}</p>
                       </div>
                     </div>
@@ -1930,7 +2122,7 @@ CREATE TABLE IF NOT EXISTS pending_actions (
                         <div className="px-6 py-4 border-b border-[#e2e8f0] flex justify-between items-center bg-[#f8fafc]">
                           <div>
                             <h3 className="font-sans font-semibold text-sm text-[#0f172a]">Histórico Geral de Auditorias</h3>
-                            <p className="text-[10px] text-[#64748b] mt-0.5">Lista de avaliações de campo sincronizadas com a planta</p>
+                            <p className="text-[10px] text-[#64748b] mt-0.5">Lista de avaliações de campo e justificativas registradas</p>
                           </div>
 
                           {/* Filter states */}
@@ -1944,6 +2136,7 @@ CREATE TABLE IF NOT EXISTS pending_actions (
                               <option value="Conforme">Conforme (&gt;= 80%)</option>
                               <option value="Alerta">Alerta (60% - 79%)</option>
                               <option value="Crítico">Crítico (&lt; 60%)</option>
+                              <option value="Justificada">Justificadas / Dispensadas</option>
                             </select>
                           </div>
                         </div>
@@ -1970,6 +2163,8 @@ CREATE TABLE IF NOT EXISTS pending_actions (
                               <tbody className="divide-y divide-[#e2e8f0]">
                                 {filteredAudits.map((audit) => {
                                   const matchedArea = areas.find((a) => a.id === audit.areaId);
+                                  const isJustified = audit.isJustified || audit.status === 'Justificada';
+
                                   return (
                                     <tr key={audit.id} className="hover:bg-[#f8fafc] transition-colors group">
                                       <td className="px-6 py-3.5 font-mono text-xs text-[#475569]">
@@ -1983,17 +2178,25 @@ CREATE TABLE IF NOT EXISTS pending_actions (
                                         {audit.auditor}
                                       </td>
                                       <td className="px-6 py-3.5 font-bold font-mono text-[#0f172a]">
-                                        {audit.percentage}%
+                                        {isJustified ? (
+                                          <span className="text-amber-700 bg-amber-50 px-2 py-0.5 rounded text-[10px] font-bold border border-amber-200">
+                                            Dispensada
+                                          </span>
+                                        ) : (
+                                          `${audit.percentage}%`
+                                        )}
                                       </td>
                                       <td className="px-6 py-3.5">
                                         <span className={`inline-block text-[10px] font-black tracking-wider uppercase px-2.5 py-1 rounded-full border ${
-                                          audit.status === 'Conforme'
+                                          isJustified
+                                            ? 'bg-amber-50 text-amber-800 border-amber-300'
+                                            : audit.status === 'Conforme'
                                             ? 'bg-[#ecfdf5] text-[#047857] border-[#a7f3d0]'
                                             : audit.status === 'Alerta'
                                             ? 'bg-[#fffbeb] text-[#b45309] border-[#fde68a]'
                                             : 'bg-[#fef2f2] text-[#b91c1c] border-[#fecaca]'
                                         }`}>
-                                          {audit.status}
+                                          {isJustified ? 'Justificada' : audit.status}
                                         </span>
                                       </td>
                                       <td className="px-6 py-3.5 text-right space-x-1 whitespace-nowrap">
@@ -2007,7 +2210,7 @@ CREATE TABLE IF NOT EXISTS pending_actions (
                                         <button
                                           onClick={() => handleOpenAuditDetails(audit)}
                                           className="p-1 hover:bg-[#eceef0] rounded text-[#64748b] hover:text-black transition-all inline-flex items-center justify-center"
-                                          title="Visualizar Relatório Completo"
+                                          title="Visualizar Detalhes"
                                         >
                                           <span className="material-symbols-outlined text-lg">visibility</span>
                                         </button>
@@ -2034,11 +2237,11 @@ CREATE TABLE IF NOT EXISTS pending_actions (
                       <div className="bg-white rounded-xl border border-[#e2e8f0] shadow-xs p-6 space-y-4">
                         <div className="border-b pb-3 flex justify-between items-center">
                           <div>
-                            <h3 className="font-sans font-bold text-sm text-[#0f172a]">Áreas Pendentes no Mês</h3>
-                            <p className="text-[10px] text-[#64748b] mt-0.5">Planejamento para o ciclo de {currentMonthName}/{currentYear}</p>
+                            <h3 className="font-sans font-bold text-sm text-[#0f172a]">Áreas Pendentes no Mês ({targetPeriodLabel})</h3>
+                            <p className="text-[10px] text-[#64748b] mt-0.5">Planejamento para o período de {targetPeriodLabel}</p>
                           </div>
                           <span className="bg-[#ef4444] text-white text-[10px] font-black px-2 py-0.5 rounded-md">
-                            {pendingAreasThisMonth.length} áreas
+                            {pendingAreasThisPeriod.length} áreas
                           </span>
                         </div>
 
@@ -2085,11 +2288,11 @@ CREATE TABLE IF NOT EXISTS pending_actions (
 
                         {/* Pending list container */}
                         <div className="max-h-[500px] overflow-y-auto pr-1 space-y-3.5 divide-y divide-slate-100">
-                          {pendingAreasThisMonth.length === 0 ? (
+                          {pendingAreasThisPeriod.length === 0 ? (
                             <div className="text-center py-10 bg-[#ecfdf5] border border-[#a7f3d0] rounded-xl p-4">
                               <span className="material-symbols-outlined text-4xl text-[#10b981] mb-2">check_circle</span>
                               <h4 className="text-xs font-black text-[#047857]">Ciclo 100% Concluído!</h4>
-                              <p className="text-[10px] text-[#059669] mt-1">Todas as áreas operacionais já foram auditadas no mês de {currentMonthName}.</p>
+                              <p className="text-[10px] text-[#059669] mt-1">Todas as áreas operacionais já foram auditadas ou justificadas no período de {targetPeriodLabel}.</p>
                             </div>
                           ) : filteredPendingAreas.length === 0 ? (
                             <p className="text-xs text-[#64748b] italic text-center py-6">Nenhuma área pendente corresponde aos filtros.</p>
@@ -2101,7 +2304,6 @@ CREATE TABLE IF NOT EXISTS pending_actions (
                                 Banheiros: 'wc',
                                 Veículos: 'local_shipping'
                               };
-                              const justification = pendingJustifications[getJustificationKey(area.id)];
 
                               return (
                                 <div key={area.id} className={`pt-3.5 ${index === 0 ? 'pt-0' : ''} space-y-2`}>
@@ -2122,52 +2324,176 @@ CREATE TABLE IF NOT EXISTS pending_actions (
                                     </span>
                                   </div>
 
-                                  {/* Justification display / save input */}
-                                  {justification ? (
-                                    <div className="p-2 bg-[#fffbeb] border border-[#fef3c7] rounded-lg text-amber-900 text-[11px] font-medium relative">
-                                      <p className="pr-6 leading-relaxed">
-                                        <span className="font-bold text-amber-800 uppercase text-[9px] tracking-wider block mb-0.5">⚠️ Justificativa:</span>
-                                        "{justification}"
-                                      </p>
-                                      <button
-                                        onClick={() => handleClearJustification(area.id)}
-                                        className="absolute top-1.5 right-1.5 text-amber-700 hover:text-red-600 transition-colors inline-flex items-center"
-                                        title="Remover Justificativa"
-                                      >
-                                        <span className="material-symbols-outlined text-sm font-bold">close</span>
-                                      </button>
-                                    </div>
-                                  ) : (
-                                    <div className="flex items-center gap-1.5">
-                                      <input
-                                        type="text"
-                                        placeholder="Justificativa se não for possível realizar..."
-                                        value={tempJustifications[area.id] || ''}
-                                        onChange={(e) => setTempJustifications(prev => ({ ...prev, [area.id]: e.target.value }))}
-                                        onKeyDown={(e) => {
-                                          if (e.key === 'Enter') {
-                                            if (tempJustifications[area.id]?.trim()) {
-                                              handleSaveJustification(area.id);
-                                            }
+                                  {/* Justification input & submit */}
+                                  <div className="flex items-center gap-1.5">
+                                    <input
+                                      type="text"
+                                      placeholder="Justificativa se não for possível realizar..."
+                                      value={tempJustifications[area.id] || ''}
+                                      onChange={(e) => setTempJustifications(prev => ({ ...prev, [area.id]: e.target.value }))}
+                                      onKeyDown={(e) => {
+                                        if (e.key === 'Enter') {
+                                          if (tempJustifications[area.id]?.trim()) {
+                                            handleSaveJustification(area.id);
                                           }
-                                        }}
-                                        className="bg-slate-50 hover:bg-slate-100/50 focus:bg-white border border-slate-200 text-[11px] px-2.5 py-1.5 rounded-lg w-full focus:outline-none focus:border-black text-black transition-all"
-                                      />
-                                      <button
-                                        onClick={() => handleSaveJustification(area.id)}
-                                        disabled={!tempJustifications[area.id]?.trim()}
-                                        className="p-1.5 rounded-lg bg-black text-white hover:opacity-90 disabled:opacity-30 disabled:cursor-not-allowed transition-all shrink-0 flex items-center"
-                                        title="Salvar Justificativa"
-                                      >
-                                        <span className="material-symbols-outlined text-sm font-bold">check</span>
-                                      </button>
-                                    </div>
-                                  )}
+                                        }
+                                      }}
+                                      className="bg-slate-50 hover:bg-slate-100/50 focus:bg-white border border-slate-200 text-[11px] px-2.5 py-1.5 rounded-lg w-full focus:outline-none focus:border-black text-black transition-all"
+                                    />
+                                    <button
+                                      onClick={() => handleSaveJustification(area.id)}
+                                      disabled={!tempJustifications[area.id]?.trim()}
+                                      className="p-1.5 rounded-lg bg-black text-white hover:opacity-90 disabled:opacity-30 disabled:cursor-not-allowed transition-all shrink-0 flex items-center"
+                                      title="Salvar Justificativa e Dispensar Área"
+                                    >
+                                      <span className="material-symbols-outlined text-sm font-bold">check</span>
+                                    </button>
+                                  </div>
                                 </div>
                               );
                             })
                           )}
                         </div>
+                      </div>
+
+                      {/* Duplicate Audits Card in Period */}
+                      <div id="card-auditorias-duplicadas" className="bg-white rounded-xl border border-[#e2e8f0] shadow-xs p-6 space-y-4">
+                        <div className="border-b pb-3 flex justify-between items-center">
+                          <div className="flex items-center gap-2">
+                            <div className={`w-8 h-8 rounded-lg flex items-center justify-center ${
+                              duplicateAreaGroups.length > 0
+                                ? 'bg-purple-100 text-purple-700'
+                                : 'bg-slate-100 text-slate-600'
+                            }`}>
+                              <span className="material-symbols-outlined text-lg">content_copy</span>
+                            </div>
+                            <div>
+                              <h3 className="font-sans font-bold text-sm text-[#0f172a]">Áreas com Auditorias Duplicadas</h3>
+                              <p className="text-[10px] text-[#64748b] mt-0.5">Período filtrado: {targetPeriodLabel}</p>
+                            </div>
+                          </div>
+                          <span className={`text-[10px] font-black px-2.5 py-1 rounded-full uppercase tracking-wider ${
+                            duplicateAreaGroups.length > 0
+                              ? 'bg-purple-100 text-purple-800 border border-purple-300'
+                              : 'bg-[#ecfdf5] text-[#047857] border border-[#a7f3d0]'
+                          }`}>
+                            {duplicateAreaGroups.length} {duplicateAreaGroups.length === 1 ? 'área' : 'áreas'}
+                          </span>
+                        </div>
+
+                        {duplicateAreaGroups.length === 0 ? (
+                          <div className="text-center py-6 bg-[#f8fafc] border border-dashed border-[#e2e8f0] rounded-xl p-4 space-y-1.5">
+                            <span className="material-symbols-outlined text-3xl text-[#10b981]">verified</span>
+                            <h4 className="text-xs font-bold text-[#0f172a]">Nenhuma Duplicidade Encontrada</h4>
+                            <p className="text-[11px] text-[#64748b] max-w-xs mx-auto">
+                              Todas as áreas auditadas no período de <strong>{targetPeriodLabel}</strong> possuem exatamente uma avaliação mensal única.
+                            </p>
+                          </div>
+                        ) : (
+                          <div className="space-y-4">
+                            <div className="p-3 bg-purple-50/80 border border-purple-200 rounded-xl text-purple-950 text-xs flex items-start gap-2.5">
+                              <span className="material-symbols-outlined text-base text-purple-700 shrink-0 mt-0.5">info</span>
+                              <div className="space-y-0.5">
+                                <p className="font-bold text-purple-900 text-xs">Múltiplas Avaliações Detectadas no Período</p>
+                                <p className="text-[11px] text-purple-800 leading-relaxed">
+                                  As áreas abaixo receberam mais de uma auditoria no mesmo ciclo mensal. Você pode conferir os relatórios ou remover os lançamentos excedentes.
+                                </p>
+                              </div>
+                            </div>
+
+                            <div className="space-y-3.5 max-h-[460px] overflow-y-auto pr-1">
+                              {duplicateAreaGroups.map((group) => {
+                                const deptIconMap: Record<string, string> = {
+                                  Administrativas: 'business',
+                                  Armazém: 'warehouse',
+                                  Banheiros: 'wc',
+                                  Veículos: 'local_shipping'
+                                };
+
+                                return (
+                                  <div
+                                    key={`${group.areaId}_${group.monthLabel}`}
+                                    className="bg-[#f8fafc] border border-purple-200/80 rounded-xl p-3.5 space-y-3 shadow-2xs transition-all hover:border-purple-300"
+                                  >
+                                    <div className="flex items-start justify-between gap-2 border-b border-slate-200/80 pb-2.5">
+                                      <div className="flex items-center gap-2.5">
+                                        <div className="w-8 h-8 rounded-lg bg-white border border-slate-200 flex items-center justify-center text-purple-700 shrink-0 shadow-2xs">
+                                          <span className="material-symbols-outlined text-base">
+                                            {deptIconMap[group.area?.department || ''] || 'location_on'}
+                                          </span>
+                                        </div>
+                                        <div>
+                                          <h4 className="text-xs font-bold text-[#0f172a]">{group.area?.name || 'Área'}</h4>
+                                          <p className="text-[10px] text-[#64748b]">
+                                            {group.area?.department} • Líder: <span className="font-medium text-slate-700">{group.area?.manager || 'Não atribuído'}</span>
+                                          </p>
+                                        </div>
+                                      </div>
+                                      <span className="bg-purple-100 text-purple-900 border border-purple-300 text-[10px] font-black px-2 py-0.5 rounded-md uppercase shrink-0">
+                                        {group.audits.length} auditorias
+                                      </span>
+                                    </div>
+
+                                    {/* List of audits for this duplicate area */}
+                                    <div className="space-y-2">
+                                      {group.audits.map((aud, audIdx) => (
+                                        <div
+                                          key={aud.id}
+                                          className="bg-white border border-slate-200 rounded-lg p-2.5 flex items-center justify-between gap-2 hover:bg-slate-50 transition-colors"
+                                        >
+                                          <div className="flex items-center gap-2 min-w-0">
+                                            <span className="text-[10px] font-black font-mono text-purple-700 bg-purple-50 border border-purple-200 px-1.5 py-0.5 rounded shrink-0">
+                                              #{audIdx + 1}
+                                            </span>
+                                            <div className="min-w-0">
+                                              <p className="text-[11px] font-bold text-slate-800 truncate">
+                                                {aud.date} • <span className="font-normal text-slate-600">{aud.auditor}</span>
+                                              </p>
+                                              <p className="text-[10px] text-slate-500 truncate">
+                                                Líder: {group.area?.manager || '-'}
+                                              </p>
+                                            </div>
+                                          </div>
+
+                                          <div className="flex items-center gap-2 shrink-0">
+                                            <span className={`text-[10px] font-bold font-mono py-0.5 px-2 rounded-full border ${
+                                              aud.status === 'Conforme'
+                                                ? 'bg-[#ecfdf5] text-[#047857] border-[#a7f3d0]'
+                                                : aud.status === 'Alerta'
+                                                ? 'bg-[#fffbeb] text-[#b45309] border-[#fde68a]'
+                                                : 'bg-[#fef2f2] text-[#b91c1c] border-[#fecaca]'
+                                            }`}>
+                                              {aud.percentage}%
+                                            </span>
+
+                                            <div className="flex items-center space-x-0.5">
+                                              <button
+                                                type="button"
+                                                onClick={() => handleOpenAuditDetails(aud)}
+                                                className="p-1 hover:bg-blue-50 text-blue-600 rounded transition-colors"
+                                                title="Ver Detalhes desta Auditoria"
+                                              >
+                                                <span className="material-symbols-outlined text-base">visibility</span>
+                                              </button>
+                                              <button
+                                                type="button"
+                                                onClick={() => handleDeleteAudit(aud.id)}
+                                                className="p-1 hover:bg-red-50 text-red-600 rounded transition-colors cursor-pointer"
+                                                title="Excluir este Registro Duplicado"
+                                              >
+                                                <span className="material-symbols-outlined text-base">delete</span>
+                                              </button>
+                                            </div>
+                                          </div>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
                       </div>
                     </div>
                   </div>
@@ -2616,6 +2942,34 @@ CREATE TABLE IF NOT EXISTS pending_actions (
                     <div className="bg-white p-6 rounded-xl border border-[#e2e8f0] shadow-xs space-y-4">
                       <h3 className="text-sm font-bold text-[#0f172a] uppercase tracking-wider border-b pb-2">Detalhes Básicos</h3>
 
+                      {(() => {
+                        const selectedFormMY = getMonthAndYearFromDateStr(
+                          formDate.includes('-')
+                            ? `${formDate.split('-')[2]}/${formDate.split('-')[1]}/${formDate.split('-')[0]}`
+                            : formDate
+                        );
+                        const existingAuditForFormArea = audits.find(a => {
+                          if (a.areaId !== formAreaId) return false;
+                          if (a.isJustified || a.status === 'Justificada') return false;
+                          const my = getMonthAndYearFromDateStr(a.date);
+                          return my && selectedFormMY && my.month === selectedFormMY.month && my.year === selectedFormMY.year;
+                        });
+
+                        if (!existingAuditForFormArea) return null;
+
+                        return (
+                          <div className="p-3.5 bg-amber-50 border border-amber-300 rounded-xl text-amber-950 text-xs space-y-1">
+                            <div className="flex items-center gap-1.5 font-bold text-amber-900">
+                              <span className="material-symbols-outlined text-base text-amber-700">warning</span>
+                              <span>Área Já Auditada no Mês</span>
+                            </div>
+                            <p className="text-[11px] leading-relaxed text-amber-800">
+                              Já existe uma avaliação realizada para este local em <strong>{existingAuditForFormArea.date}</strong> com nota <strong>{existingAuditForFormArea.percentage}%</strong>. É permitido realizar apenas 1 auditoria por área a cada mês.
+                            </p>
+                          </div>
+                        );
+                      })()}
+
                       <div className="space-y-4">
                         {/* Select Department first */}
                         <div>
@@ -2693,11 +3047,25 @@ CREATE TABLE IF NOT EXISTS pending_actions (
                                     if (formVehicleType === 'empilhadeira') return nameUpper.includes('EMPILHADEIRA');
                                     return false;
                                   })
-                                  .map((a) => (
-                                    <option key={a.id} value={a.id}>
-                                      {a.name.replace('CAMINHÃO - ', '').replace('CARRETA - ', '').replace('CARRO - ', '').replace('MOTO - ', '').replace('EMPILHADEIRA - ', '')}
-                                    </option>
-                                  ))}
+                                  .map((a) => {
+                                    const selectedFormMY = getMonthAndYearFromDateStr(
+                                      formDate.includes('-')
+                                        ? `${formDate.split('-')[2]}/${formDate.split('-')[1]}/${formDate.split('-')[0]}`
+                                        : formDate
+                                    );
+                                    const isAuditedInMonth = audits.some(aud => {
+                                      if (aud.areaId !== a.id) return false;
+                                      if (aud.isJustified || aud.status === 'Justificada') return false;
+                                      const my = getMonthAndYearFromDateStr(aud.date);
+                                      return my && selectedFormMY && my.month === selectedFormMY.month && my.year === selectedFormMY.year;
+                                    });
+                                    const cleanName = a.name.replace('CAMINHÃO - ', '').replace('CARRETA - ', '').replace('CARRO - ', '').replace('MOTO - ', '').replace('EMPILHADEIRA - ', '');
+                                    return (
+                                      <option key={a.id} value={a.id}>
+                                        {cleanName} {isAuditedInMonth ? '✓ (Já auditado no mês)' : ''}
+                                      </option>
+                                    );
+                                  })}
                               </select>
                             </div>
                           </>
@@ -2711,9 +3079,24 @@ CREATE TABLE IF NOT EXISTS pending_actions (
                             >
                               {areas
                                 .filter(a => a.department === formDepartment)
-                                .map((a) => (
-                                  <option key={a.id} value={a.id}>{a.name}</option>
-                                ))}
+                                .map((a) => {
+                                  const selectedFormMY = getMonthAndYearFromDateStr(
+                                    formDate.includes('-')
+                                      ? `${formDate.split('-')[2]}/${formDate.split('-')[1]}/${formDate.split('-')[0]}`
+                                      : formDate
+                                  );
+                                  const isAuditedInMonth = audits.some(aud => {
+                                    if (aud.areaId !== a.id) return false;
+                                    if (aud.isJustified || aud.status === 'Justificada') return false;
+                                    const my = getMonthAndYearFromDateStr(aud.date);
+                                    return my && selectedFormMY && my.month === selectedFormMY.month && my.year === selectedFormMY.year;
+                                  });
+                                  return (
+                                    <option key={a.id} value={a.id}>
+                                      {a.name} {isAuditedInMonth ? '✓ (Já auditada no mês)' : ''}
+                                    </option>
+                                  );
+                                })}
                             </select>
                           </div>
                         )}
@@ -2848,13 +3231,34 @@ CREATE TABLE IF NOT EXISTS pending_actions (
                           </span>
                         </div>
 
-                        <button
-                          type="submit"
-                          className="w-full sm:w-auto py-2.5 px-6 bg-black hover:opacity-95 active:scale-98 text-white font-extrabold text-xs rounded-xl transition-all shadow-sm flex items-center justify-center gap-2"
-                        >
-                          <span className="material-symbols-outlined text-sm font-black">save</span>
-                          Salvar Auditoria
-                        </button>
+                        {(() => {
+                          const selectedFormMY = getMonthAndYearFromDateStr(
+                            formDate.includes('-')
+                              ? `${formDate.split('-')[2]}/${formDate.split('-')[1]}/${formDate.split('-')[0]}`
+                              : formDate
+                          );
+                          const existingAuditForFormArea = audits.find(a => {
+                            if (a.areaId !== formAreaId) return false;
+                            if (a.isJustified || a.status === 'Justificada') return false;
+                            const my = getMonthAndYearFromDateStr(a.date);
+                            return my && selectedFormMY && my.month === selectedFormMY.month && my.year === selectedFormMY.year;
+                          });
+
+                          return (
+                            <button
+                              type="submit"
+                              disabled={Boolean(existingAuditForFormArea)}
+                              className={`w-full sm:w-auto py-2.5 px-6 font-extrabold text-xs rounded-xl transition-all shadow-sm flex items-center justify-center gap-2 ${
+                                existingAuditForFormArea
+                                  ? 'bg-slate-300 text-slate-500 cursor-not-allowed'
+                                  : 'bg-black hover:opacity-95 active:scale-98 text-white cursor-pointer'
+                              }`}
+                            >
+                              <span className="material-symbols-outlined text-sm font-black">save</span>
+                              {existingAuditForFormArea ? 'Área Já Auditada no Mês' : 'Salvar Auditoria'}
+                            </button>
+                          );
+                        })()}
                       </div>
                     </div>
 

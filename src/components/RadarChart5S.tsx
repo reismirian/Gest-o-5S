@@ -18,11 +18,11 @@ export default function RadarChart5S({ scores }: RadarChart5SProps) {
   const rMax = 90; // maximum radius
 
   const pillars = [
-    { key: 'seiri', label: 'SEIRI', desc: 'Utilização' },
-    { key: 'seiton', label: 'SEITON', desc: 'Arrumação' },
-    { key: 'seiso', label: 'SEISO', desc: 'Limpeza' },
-    { key: 'seiketsu', label: 'SEIKETSU', desc: 'Padronização' },
-    { key: 'shitsuke', label: 'SHITSUKE', desc: 'Disciplina' },
+    { key: 'seiri', label: '1S - SEIRI', desc: 'Utilização' },
+    { key: 'seiton', label: '2S - SEITON', desc: 'Organização' },
+    { key: 'seiso', label: '3S - SEISO', desc: 'Limpeza' },
+    { key: 'seiketsu', label: '4S - SEIKETSU', desc: 'Padronização' },
+    { key: 'shitsuke', label: '5S - SHITSUKE', desc: 'Disciplina' },
   ];
 
   // Calculate angles (in radians) for a 5-star polygon

@@ -27,31 +27,46 @@ export default function MonthlyReportModal({
 
   if (!isOpen) return null;
 
+  const monthNamesPT = [
+    'Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho',
+    'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'
+  ];
+
+  const getMonthAndYearFromDateStr = (dateStr: string) => {
+    if (!dateStr) return null;
+    const parts = dateStr.split('/');
+    if (parts.length === 3) {
+      return {
+        month: parseInt(parts[1], 10) - 1,
+        year: parseInt(parts[2], 10)
+      };
+    }
+    const partsHyphen = dateStr.split('-');
+    if (partsHyphen.length === 3) {
+      return {
+        month: parseInt(partsHyphen[1], 10) - 1,
+        year: parseInt(partsHyphen[0], 10)
+      };
+    }
+    return null;
+  };
+
+  const getAuditMonthYearLabel = (dateStr: string) => {
+    const my = getMonthAndYearFromDateStr(dateStr);
+    if (!my) return 'Outro';
+    return `${monthNamesPT[my.month]}/${my.year}`;
+  };
+
   // Filter audits by selected month
   const filteredAudits = audits.filter(audit => {
     if (selectedMonth === 'Todos') return true;
     if (!audit.date) return false;
-    
-    // audit.date format: "YYYY-MM-DD"
-    const [year, month] = audit.date.split('-');
-    if (!year || !month) return false;
-
-    const monthNames = [
-      'janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho',
-      'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'
-    ];
-    const monthIndex = parseInt(month, 10) - 1;
-    const formattedMonth = `${monthNames[monthIndex]} de ${year}`;
-    return formattedMonth.toLowerCase() === selectedMonth.toLowerCase();
+    return getAuditMonthYearLabel(audit.date) === selectedMonth;
   });
 
   // Helper to format date
   const formatDate = (dateStr: string) => {
     if (!dateStr) return '-';
-    const parts = dateStr.split('-');
-    if (parts.length === 3) {
-      return `${parts[2]}/${parts[1]}/${parts[0]}`;
-    }
     return dateStr;
   };
 
@@ -78,6 +93,7 @@ export default function MonthlyReportModal({
     filteredAudits.forEach((audit) => {
       const area = areas.find(a => a.id === audit.areaId);
       const template = getTemplateForArea(area?.id || '', area?.department || '');
+      const isJustified = audit.isJustified || audit.status === 'Justificada';
 
       summaryRows.push({
         'Mês de Referência': selectedMonth,
@@ -85,34 +101,36 @@ export default function MonthlyReportModal({
         'Área Auditada': area?.name || 'Desconhecida',
         'Departamento': area?.department || '-',
         'Auditor': audit.auditor || 'Não especificado',
-        'Pontuação Final (%)': `${audit.percentage}%`,
-        '1S - Seiri (0-10)': audit.scores.seiri,
-        '2S - Seiton (0-10)': audit.scores.seiton,
-        '3S - Seiso (0-10)': audit.scores.seiso,
-        '4S - Seiketsu (0-10)': audit.scores.seiketsu,
-        '5S - Shitsuke (0-10)': audit.scores.shitsuke,
-        'Observações': audit.comments || ''
+        'Pontuação Final (%)': isJustified ? 'Dispensada (N/A)' : `${audit.percentage}%`,
+        '1S - Seiri (0-10)': isJustified ? 'N/A' : audit.scores.seiri,
+        '2S - Seiton (0-10)': isJustified ? 'N/A' : audit.scores.seiton,
+        '3S - Seiso (0-10)': isJustified ? 'N/A' : audit.scores.seiso,
+        '4S - Seiketsu (0-10)': isJustified ? 'N/A' : audit.scores.seiketsu,
+        '5S - Shitsuke (0-10)': isJustified ? 'N/A' : audit.scores.shitsuke,
+        'Observações': isJustified ? `[Justificada] ${audit.justificationReason || audit.comments}` : (audit.comments || '')
       });
 
-      template.questions.forEach((q) => {
-        const answer = audit.answers?.[q.id] || 'Sim';
-        const isConform = answer === q.positiveAnswer;
-        const itemValue = isConform ? 'Conforme (100%)' : 'Não Conforme (0%)';
+      if (!isJustified) {
+        template.questions.forEach((q) => {
+          const answer = audit.answers?.[q.id] || 'Sim';
+          const isConform = answer === q.positiveAnswer;
+          const itemValue = isConform ? 'Conforme (100%)' : 'Não Conforme (0%)';
 
-        detailedRows.push({
-          'Mês de Referência': selectedMonth,
-          'Data da Auditoria': formatDate(audit.date),
-          'Área Auditada': area?.name || 'Desconhecida',
-          'Departamento': area?.department || '-',
-          'Auditor': audit.auditor || 'Não especificado',
-          'Senso / Pilar': getPillarLabel(q.pillar),
-          'Item / Pergunta Avaliada': q.text,
-          'Resposta': answer,
-          'Resultado / Valor': itemValue,
-          'Pontuação da Área (%)': `${audit.percentage}%`,
-          'Observações': audit.comments || ''
+          detailedRows.push({
+            'Mês de Referência': selectedMonth,
+            'Data da Auditoria': formatDate(audit.date),
+            'Área Auditada': area?.name || 'Desconhecida',
+            'Departamento': area?.department || '-',
+            'Auditor': audit.auditor || 'Não especificado',
+            'Senso / Pilar': getPillarLabel(q.pillar),
+            'Item / Pergunta Avaliada': q.text,
+            'Resposta': answer,
+            'Resultado / Valor': itemValue,
+            'Pontuação da Área (%)': `${audit.percentage}%`,
+            'Observações': audit.comments || ''
+          });
         });
-      });
+      }
     });
 
     const wb = XLSX.utils.book_new();
@@ -235,96 +253,116 @@ export default function MonthlyReportModal({
 
                       <div className="text-right">
                         <span className="text-[10px] uppercase font-bold text-slate-400 block">Pontuação Final</span>
-                        <span className={`text-base font-black px-2.5 py-0.5 rounded ${
-                          audit.percentage >= 80 ? 'bg-emerald-500 text-white' : 'bg-amber-500 text-white'
-                        }`}>
-                          {audit.percentage}%
-                        </span>
+                        {audit.isJustified || audit.status === 'Justificada' ? (
+                          <span className="text-xs font-black px-2.5 py-0.5 rounded bg-amber-500 text-white">
+                            Dispensada (N/A)
+                          </span>
+                        ) : (
+                          <span className={`text-base font-black px-2.5 py-0.5 rounded ${
+                            audit.percentage >= 80 ? 'bg-emerald-500 text-white' : 'bg-amber-500 text-white'
+                          }`}>
+                            {audit.percentage}%
+                          </span>
+                        )}
                       </div>
                     </div>
                   </div>
 
-                  {/* Pillars Score Summary */}
-                  <div className="p-4 bg-slate-50 border-b border-slate-200 grid grid-cols-2 sm:grid-cols-5 gap-3 text-center">
-                    <div className="p-2 bg-white rounded-lg border border-slate-200">
-                      <span className="text-[10px] font-bold text-slate-500 uppercase block">1S - Seiri</span>
-                      <span className="text-sm font-black text-slate-800">{audit.scores.seiri}/10 pts</span>
+                  {audit.isJustified || audit.status === 'Justificada' ? (
+                    <div className="p-5 bg-amber-50 border-b border-amber-200 text-amber-900 space-y-2">
+                      <div className="flex items-center gap-2 font-bold text-xs uppercase tracking-wider text-amber-800">
+                        <span className="material-symbols-outlined text-base">verified</span>
+                        Auditoria Não Realizada com Justificativa Operacional Aprovada
+                      </div>
+                      <p className="text-xs font-medium pl-6">
+                        "{audit.justificationReason || audit.comments.replace(/^\[Justificativa de Não Realização\]:\s*/, '')}"
+                      </p>
                     </div>
-                    <div className="p-2 bg-white rounded-lg border border-slate-200">
-                      <span className="text-[10px] font-bold text-slate-500 uppercase block">2S - Seiton</span>
-                      <span className="text-sm font-black text-slate-800">{audit.scores.seiton}/10 pts</span>
-                    </div>
-                    <div className="p-2 bg-white rounded-lg border border-slate-200">
-                      <span className="text-[10px] font-bold text-slate-500 uppercase block">3S - Seiso</span>
-                      <span className="text-sm font-black text-slate-800">{audit.scores.seiso}/10 pts</span>
-                    </div>
-                    <div className="p-2 bg-white rounded-lg border border-slate-200">
-                      <span className="text-[10px] font-bold text-slate-500 uppercase block">4S - Seiketsu</span>
-                      <span className="text-sm font-black text-slate-800">{audit.scores.seiketsu}/10 pts</span>
-                    </div>
-                    <div className="p-2 bg-white rounded-lg border border-slate-200">
-                      <span className="text-[10px] font-bold text-slate-500 uppercase block">5S - Shitsuke</span>
-                      <span className="text-sm font-black text-slate-800">{audit.scores.shitsuke}/10 pts</span>
-                    </div>
-                  </div>
+                  ) : (
+                    <>
+                      {/* Pillars Score Summary */}
+                      <div className="p-4 bg-slate-50 border-b border-slate-200 grid grid-cols-2 sm:grid-cols-5 gap-3 text-center">
+                        <div className="p-2 bg-white rounded-lg border border-slate-200">
+                          <span className="text-[10px] font-bold text-slate-500 uppercase block">1S - Seiri</span>
+                          <span className="text-sm font-black text-slate-800">{audit.scores.seiri}/10 pts</span>
+                        </div>
+                        <div className="p-2 bg-white rounded-lg border border-slate-200">
+                          <span className="text-[10px] font-bold text-slate-500 uppercase block">2S - Seiton</span>
+                          <span className="text-sm font-black text-slate-800">{audit.scores.seiton}/10 pts</span>
+                        </div>
+                        <div className="p-2 bg-white rounded-lg border border-slate-200">
+                          <span className="text-[10px] font-bold text-slate-500 uppercase block">3S - Seiso</span>
+                          <span className="text-sm font-black text-slate-800">{audit.scores.seiso}/10 pts</span>
+                        </div>
+                        <div className="p-2 bg-white rounded-lg border border-slate-200">
+                          <span className="text-[10px] font-bold text-slate-500 uppercase block">4S - Seiketsu</span>
+                          <span className="text-sm font-black text-slate-800">{audit.scores.seiketsu}/10 pts</span>
+                        </div>
+                        <div className="p-2 bg-white rounded-lg border border-slate-200">
+                          <span className="text-[10px] font-bold text-slate-500 uppercase block">5S - Shitsuke</span>
+                          <span className="text-sm font-black text-slate-800">{audit.scores.shitsuke}/10 pts</span>
+                        </div>
+                      </div>
 
-                  {/* Detail Table of Items/Questions */}
-                  <div className="p-5 space-y-4">
-                    <h4 className="text-xs font-extrabold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
-                      <span className="material-symbols-outlined text-base text-blue-600">checklist</span>
-                      Detalhamento dos Itens Avaliados na Auditoria
-                    </h4>
+                      {/* Detail Table of Items/Questions */}
+                      <div className="p-5 space-y-4">
+                        <h4 className="text-xs font-extrabold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
+                          <span className="material-symbols-outlined text-base text-blue-600">checklist</span>
+                          Detalhamento dos Itens Avaliados na Auditoria
+                        </h4>
 
-                    <div className="overflow-x-auto border border-slate-200 rounded-lg">
-                      <table className="w-full text-left text-xs">
-                        <thead className="bg-slate-100 text-slate-700 font-extrabold text-[10px] uppercase tracking-wider border-b border-slate-200">
-                          <tr>
-                            <th className="py-2.5 px-3">Item / Pergunta Avaliada</th>
-                            <th className="py-2.5 px-3 w-36">Senso (Pilar)</th>
-                            <th className="py-2.5 px-3 w-28 text-center">Resposta</th>
-                            <th className="py-2.5 px-3 w-28 text-right">Valor / Peso</th>
-                          </tr>
-                        </thead>
-                        <tbody className="divide-y divide-slate-100 font-medium">
-                          {template.questions.map((q, idx) => {
-                            const answer = audit.answers?.[q.id] || 'Sim';
-                            const isConform = answer === q.positiveAnswer;
-                            const itemValue = isConform ? 'Conforme (100%)' : 'Não Conforme (0%)';
-
-                            return (
-                              <tr key={q.id || idx} className={idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/50'}>
-                                <td className="py-2 px-3 text-slate-800">{q.text}</td>
-                                <td className="py-2 px-3 text-slate-500 text-[11px] font-bold">
-                                  {getPillarLabel(q.pillar)}
-                                </td>
-                                <td className="py-2 px-3 text-center">
-                                  <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-extrabold ${
-                                    isConform 
-                                      ? 'bg-emerald-100 text-emerald-800' 
-                                      : 'bg-rose-100 text-rose-800'
-                                  }`}>
-                                    {answer}
-                                  </span>
-                                </td>
-                                <td className={`py-2 px-3 text-right font-bold ${
-                                  isConform ? 'text-emerald-600' : 'text-rose-600'
-                                }`}>
-                                  {itemValue}
-                                </td>
+                        <div className="overflow-x-auto border border-slate-200 rounded-lg">
+                          <table className="w-full text-left text-xs">
+                            <thead className="bg-slate-100 text-slate-700 font-extrabold text-[10px] uppercase tracking-wider border-b border-slate-200">
+                              <tr>
+                                <th className="py-2.5 px-3">Item / Pergunta Avaliada</th>
+                                <th className="py-2.5 px-3 w-36">Senso (Pilar)</th>
+                                <th className="py-2.5 px-3 w-28 text-center">Resposta</th>
+                                <th className="py-2.5 px-3 w-28 text-right">Valor / Peso</th>
                               </tr>
-                            );
-                          })}
-                        </tbody>
-                      </table>
-                    </div>
+                            </thead>
+                            <tbody className="divide-y divide-slate-100 font-medium">
+                              {template.questions.map((q, idx) => {
+                                const answer = audit.answers?.[q.id] || 'Sim';
+                                const isConform = answer === q.positiveAnswer;
+                                const itemValue = isConform ? 'Conforme (100%)' : 'Não Conforme (0%)';
 
-                    {audit.comments && (
-                      <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900 mt-3">
-                        <span className="font-extrabold uppercase text-[10px] text-amber-700 block mb-0.5">Observações e Apontamentos do Auditor:</span>
-                        <p>{audit.comments}</p>
+                                return (
+                                  <tr key={q.id || idx} className={idx % 2 === 0 ? 'bg-white' : 'bg-slate-50/50'}>
+                                    <td className="py-2 px-3 text-slate-800">{q.text}</td>
+                                    <td className="py-2 px-3 text-slate-500 text-[11px] font-bold">
+                                      {getPillarLabel(q.pillar)}
+                                    </td>
+                                    <td className="py-2 px-3 text-center">
+                                      <span className={`inline-block px-2 py-0.5 rounded text-[10px] font-extrabold ${
+                                        isConform 
+                                          ? 'bg-emerald-100 text-emerald-800' 
+                                          : 'bg-rose-100 text-rose-800'
+                                      }`}>
+                                        {answer}
+                                      </span>
+                                    </td>
+                                    <td className={`py-2 px-3 text-right font-bold ${
+                                      isConform ? 'text-emerald-600' : 'text-rose-600'
+                                    }`}>
+                                      {itemValue}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+
+                        {audit.comments && (
+                          <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-xs text-amber-900 mt-3">
+                            <span className="font-extrabold uppercase text-[10px] text-amber-700 block mb-0.5">Observações e Apontamentos do Auditor:</span>
+                            <p>{audit.comments}</p>
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </div>
+                    </>
+                  )}
                 </div>
               );
             })

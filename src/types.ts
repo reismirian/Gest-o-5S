@@ -28,8 +28,10 @@ export interface Audit {
   percentage: number;  // (totalScore / 50) * 100
   comments: string;
   photoUrl?: string; // Data URL or external link
-  status: 'Conforme' | 'Alerta' | 'Crítico';
+  status: 'Conforme' | 'Alerta' | 'Crítico' | 'Justificada';
   answers?: Record<string, 'Sim' | 'Não'>;
+  isJustified?: boolean;
+  justificationReason?: string;
 }
 
 export interface PendingAction {

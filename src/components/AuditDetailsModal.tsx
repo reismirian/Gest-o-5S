@@ -206,43 +206,67 @@ export default function AuditDetailsModal({ isOpen, onClose, audit, area, onUpda
             <div className="text-right">
               <p className="text-[10px] font-bold text-[#64748b] uppercase tracking-wider text-right">Resultado Final</p>
               <div className="mt-1 flex items-center justify-end gap-1.5">
-                <span className={`text-base font-bold font-mono py-1 px-2.5 border rounded-lg ${scoreColor(audit.totalScore)}`}>
-                  {audit.percentage}%
-                </span>
+                {audit.isJustified || audit.status === 'Justificada' ? (
+                  <span className="text-xs font-bold font-mono py-1 px-2.5 rounded-lg text-amber-700 bg-amber-50 border border-amber-200 uppercase">
+                    Dispensada (N/A)
+                  </span>
+                ) : (
+                  <span className={`text-base font-bold font-mono py-1 px-2.5 border rounded-lg ${scoreColor(audit.totalScore)}`}>
+                    {audit.percentage}%
+                  </span>
+                )}
               </div>
             </div>
           </div>
 
-          {/* Pillars Breakdown */}
-          <div className="space-y-3">
-            <h4 className="text-xs font-bold text-[#0f172a] uppercase tracking-wider border-b pb-1">
-              Avaliação por Pilar 5S
-            </h4>
-            <div className="divide-y border border-[#e2e8f0] rounded-xl overflow-hidden bg-white">
-              {Object.entries(audit.scores).map(([key, value]) => {
-                const p = PILLAR_INFO[key as keyof typeof PILLAR_INFO];
-                if (!p) return null;
-                return (
-                  <div key={key} className="p-3 flex items-center justify-between gap-4 hover:bg-[#f8fafc] transition-all">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="bg-[#0f172a] text-white text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded tracking-wide">
-                          {p.title}
-                        </span>
-                        <span className="text-xs font-bold text-[#0f172a]">{p.subtitle}</span>
-                      </div>
-                      <p className="text-xs text-[#64748b] mt-0.5">{p.desc}</p>
-                    </div>
-                    <div>
-                      <span className={`text-xs font-bold py-1 px-3.5 rounded-full font-mono shrink-0 shadow-xs ${badgeColor(value)}`}>
-                        {value} pts
-                      </span>
-                    </div>
-                  </div>
-                );
-              })}
+          {/* Justified Audit Explanation Banner */}
+          {(audit.isJustified || audit.status === 'Justificada') && (
+            <div className="p-4 bg-[#fffbeb] border border-[#fef3c7] rounded-xl text-amber-900 space-y-2">
+              <div className="flex items-center gap-2 text-amber-800 font-bold text-xs uppercase tracking-wider">
+                <span className="material-symbols-outlined text-base text-amber-600">verified</span>
+                Auditoria Não Realizada — Justificativa Operacional Aprovada
+              </div>
+              <p className="text-xs leading-relaxed font-medium pl-6">
+                "{audit.justificationReason || audit.comments.replace(/^\[Justificativa de Não Realização\]:\s*/, '')}"
+              </p>
+              <div className="pl-6 text-[10px] text-amber-700 font-semibold">
+                ℹ️ Esta auditoria não contabiliza pontos para a média geral nem impacta os índices de conformidade da empresa.
+              </div>
             </div>
-          </div>
+          )}
+
+          {/* Pillars Breakdown - Only show if not justified */}
+          {!(audit.isJustified || audit.status === 'Justificada') && (
+            <div className="space-y-3">
+              <h4 className="text-xs font-bold text-[#0f172a] uppercase tracking-wider border-b pb-1">
+                Avaliação por Pilar 5S
+              </h4>
+              <div className="divide-y border border-[#e2e8f0] rounded-xl overflow-hidden bg-white">
+                {Object.entries(audit.scores).map(([key, value]) => {
+                  const p = PILLAR_INFO[key as keyof typeof PILLAR_INFO];
+                  if (!p) return null;
+                  return (
+                    <div key={key} className="p-3 flex items-center justify-between gap-4 hover:bg-[#f8fafc] transition-all">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="bg-[#0f172a] text-white text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded tracking-wide">
+                            {p.title}
+                          </span>
+                          <span className="text-xs font-bold text-[#0f172a]">{p.subtitle}</span>
+                        </div>
+                        <p className="text-xs text-[#64748b] mt-0.5">{p.desc}</p>
+                      </div>
+                      <div>
+                        <span className={`text-xs font-bold py-1 px-3.5 rounded-full font-mono shrink-0 shadow-xs ${badgeColor(value)}`}>
+                          {value} pts
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           {/* Question-level inspection checklist if answers exist */}
           {audit.answers && (

@@ -42,16 +42,18 @@ export default function MonthlyTrendChart({ audits }: MonthlyTrendChartProps) {
       return my && my.month === item.monthIndex && my.year === item.year;
     });
 
+    const evaluatedAudits = monthAudits.filter(a => !a.isJustified && a.status !== 'Justificada');
+
     let avg = 0;
-    if (monthAudits.length > 0) {
-      const sum = monthAudits.reduce((acc, curr) => acc + curr.percentage, 0);
-      avg = Math.round(sum / monthAudits.length);
+    if (evaluatedAudits.length > 0) {
+      const sum = evaluatedAudits.reduce((acc, curr) => acc + curr.percentage, 0);
+      avg = Math.round(sum / evaluatedAudits.length);
     }
 
     return {
       ...item,
       avg,
-      count: monthAudits.length
+      count: evaluatedAudits.length
     };
   });
 
