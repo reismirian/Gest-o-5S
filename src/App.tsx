@@ -1775,7 +1775,13 @@ CREATE TABLE IF NOT EXISTS pending_actions (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                   {/* Score geral gauge card */}
                   <div className="bg-white p-6 rounded-xl border border-[#e2e8f0] flex flex-col items-center justify-center text-center shadow-xs">
-                    <h3 className="text-xs font-bold text-[#45464d] uppercase tracking-wider mb-4">PONTUAÇÃO GERAL</h3>
+                    <div className="w-full flex justify-between items-center mb-4">
+                      <h3 className="text-xs font-bold text-[#45464d] uppercase tracking-wider">PONTUAÇÃO GERAL</h3>
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 bg-[#f0fdf4] text-[#15803d] border border-[#bbf7d0] text-[11px] font-black rounded-full uppercase tracking-wider">
+                        <span className="material-symbols-outlined text-xs">flag</span>
+                        Meta: 85%
+                      </span>
+                    </div>
                     <div className="relative w-40 h-40 flex items-center justify-center">
                       <svg className="w-full h-full -rotate-90" viewBox="0 0 160 160">
                         {/* Background track circle */}
@@ -1793,7 +1799,7 @@ CREATE TABLE IF NOT EXISTS pending_actions (
                           cy="80"
                           r={gaugeRadius}
                           fill="none"
-                          stroke={companyScore >= 80 ? '#10b981' : companyScore >= 60 ? '#f59e0b' : '#ef4444'}
+                          stroke={companyScore >= 85 ? '#10b981' : companyScore >= 60 ? '#f59e0b' : '#ef4444'}
                           strokeWidth="10"
                           strokeDasharray={gaugeCircumference}
                           strokeDashoffset={strokeDashoffset}
@@ -1808,13 +1814,20 @@ CREATE TABLE IF NOT EXISTS pending_actions (
                           <span className="material-symbols-outlined text-[10px] font-extrabold">trending_up</span>
                           +3.2% vs set
                         </span>
+                        <span className="text-[10px] font-bold text-slate-500 mt-1 flex items-center gap-0.5">
+                          Meta: <strong className="text-slate-700">85%</strong>
+                        </span>
                       </div>
                     </div>
 
-                    <div className={`mt-5 px-4 py-1.5 text-[10px] font-black rounded-full tracking-wider border ${
-                      companyScore >= 80 ? 'bg-[#ecfdf5] text-[#047857] border-[#a7f3d0]' : 'bg-[#fffbeb] text-[#b45309] border-[#fde68a]'
-                    }`}>
-                      STATUS: {companyScore >= 80 ? 'EXCELENTE' : 'ATENÇÃO REQUERIDA'}
+                    <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                      <div className={`px-4 py-1.5 text-[10px] font-black rounded-full tracking-wider border ${
+                        companyScore >= 85
+                          ? 'bg-[#ecfdf5] text-[#047857] border-[#a7f3d0]'
+                          : 'bg-[#fffbeb] text-[#b45309] border-[#fde68a]'
+                      }`}>
+                        STATUS: {companyScore >= 85 ? 'EXCELENTE (META ATINGIDA)' : 'ATENÇÃO REQUERIDA (META: 85%)'}
+                      </div>
                     </div>
                   </div>
 
@@ -1825,8 +1838,14 @@ CREATE TABLE IF NOT EXISTS pending_actions (
                         <h3 className="text-xs font-bold text-[#45464d] uppercase tracking-wider">Acompanhamento de Auditorias</h3>
                         <p className="text-[10px] text-[#64748b] mt-0.5 font-medium">Consolidado Geral: {latestAuditedMonthLabel}</p>
                       </div>
-                      <div className="p-1.5 bg-[#f0f9ff] text-[#3b82f6] rounded-lg">
-                        <span className="material-symbols-outlined text-lg">analytics</span>
+                      <div className="flex items-center gap-2">
+                        <span className="inline-flex items-center gap-1 px-2.5 py-0.5 bg-[#f0fdf4] text-[#15803d] border border-[#bbf7d0] text-[11px] font-black rounded-full uppercase tracking-wider">
+                          <span className="material-symbols-outlined text-xs">flag</span>
+                          Meta: 85%
+                        </span>
+                        <div className="p-1.5 bg-[#f0f9ff] text-[#3b82f6] rounded-lg">
+                          <span className="material-symbols-outlined text-lg">analytics</span>
+                        </div>
                       </div>
                     </div>
 
@@ -1838,9 +1857,12 @@ CREATE TABLE IF NOT EXISTS pending_actions (
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                           <div className="flex items-baseline gap-2">
                             <span className={`text-5xl font-black font-mono ${
-                              latestMonthScore >= 80 ? 'text-[#10b981]' : latestMonthScore >= 60 ? 'text-[#f59e0b]' : 'text-[#ef4444]'
+                              latestMonthScore >= 85 ? 'text-[#10b981]' : latestMonthScore >= 60 ? 'text-[#f59e0b]' : 'text-[#ef4444]'
                             }`}>
                               {latestMonthScore}%
+                            </span>
+                            <span className="text-xs font-bold text-slate-500">
+                              / 85% meta
                             </span>
                           </div>
                           <div className="space-y-1.5 text-xs text-[#64748b] bg-[#f8fafc] p-3 rounded-xl border border-[#e2e8f0] min-w-[200px]">
@@ -1849,19 +1871,23 @@ CREATE TABLE IF NOT EXISTS pending_actions (
                               <span className="font-medium text-slate-800">{latestAuditedMonthLabel}</span>
                             </p>
                             <p className="flex items-center gap-1 justify-between">
+                              <span className="font-bold text-black">Meta Corporativa:</span> 
+                              <span className="font-mono font-black text-emerald-700">85%</span>
+                            </p>
+                            <p className="flex items-center gap-1 justify-between">
                               <span className="font-bold text-black">Áreas Avaliadas:</span> 
                               <span className="font-mono font-bold text-slate-800">{latestMonthAudits.length} áreas</span>
                             </p>
                             <p className="flex items-center gap-1 justify-between">
-                              <span className="font-bold text-black">Status Geral:</span> 
+                              <span className="font-bold text-black">Status vs Meta:</span> 
                               <span className={`px-2.5 py-0.5 text-[9px] font-black rounded-full border ${
-                                latestMonthStatus === 'Conforme'
+                                latestMonthScore >= 85
                                   ? 'bg-[#ecfdf5] text-[#047857] border-[#a7f3d0]'
-                                  : latestMonthStatus === 'Alerta'
+                                  : latestMonthScore >= 60
                                   ? 'bg-[#fffbeb] text-[#b45309] border-[#fde68a]'
                                   : 'bg-[#fef2f2] text-[#b91c1c] border-[#fecaca]'
                               }`}>
-                                {latestMonthStatus}
+                                {latestMonthScore >= 85 ? 'Meta Atingida' : `Abaixo da Meta (${latestMonthScore}% / 85%)`}
                               </span>
                             </p>
                           </div>
@@ -2624,41 +2650,51 @@ CREATE TABLE IF NOT EXISTS pending_actions (
                     {/* Subcategories for Vehicles with individual accumulated averages */}
                     {selectedDepartment === 'Veículos' && (
                       <div className="flex flex-wrap items-center gap-1.5 p-1 bg-[#f1f5f9] rounded-lg mb-3">
-                        {(['Todos', 'Caminhão', 'Carreta', 'Carro', 'Moto', 'Empilhadeira'] as const).map((type) => {
-                          const isSelected = areasVehicleFilter === type;
-                          // Calculate count and average score of this subset
-                          const subset = areas.filter(a => {
-                            if (a.department !== 'Veículos') return false;
-                            if (type === 'Todos') return true;
-                            return a.name.toUpperCase().includes(type.toUpperCase());
+                        {(() => {
+                          const typeLabels: Record<string, string> = {
+                            'Todos': 'Todos os Veículos',
+                            'Caminhão': 'Caminhões',
+                            'Carreta': 'Carretas',
+                            'Carro': 'Carros',
+                            'Moto': 'Motos',
+                            'Empilhadeira': 'Empilhadeiras'
+                          };
+                          return (['Todos', 'Caminhão', 'Carreta', 'Carro', 'Moto', 'Empilhadeira'] as const).map((type) => {
+                            const isSelected = areasVehicleFilter === type;
+                            // Calculate count and average score of this subset
+                            const subset = areas.filter(a => {
+                              if (a.department !== 'Veículos') return false;
+                              if (type === 'Todos') return true;
+                              return a.name.toUpperCase().includes(type.toUpperCase());
+                            });
+                            const sum = subset.reduce((acc, curr) => acc + getAreaAverageScore(curr.id), 0);
+                            const avg = subset.length > 0 ? Math.round(sum / subset.length) : 0;
+                            return (
+                              <button
+                                key={type}
+                                type="button"
+                                onClick={() => {
+                                  setAreasVehicleFilter(type);
+                                  if (subset.length > 0 && !subset.some(s => s.id === selectedAreaId)) {
+                                    setSelectedAreaId(subset[0].id);
+                                  }
+                                }}
+                                className={`px-3 py-1.5 rounded-md text-[11px] font-extrabold transition-all flex items-center gap-1.5 ${
+                                  isSelected
+                                    ? 'bg-black text-white'
+                                    : 'text-[#64748b] hover:text-black hover:bg-[#e2e8f0]/40'
+                                }`}
+                              >
+                                <span>{typeLabels[type] || `${type}s`} ({subset.length})</span>
+                                <span className={`text-[10px] font-mono px-1 py-0.2 rounded font-black ${
+                                  isSelected ? 'bg-white text-black' : 'bg-[#e2e8f0] text-[#334155]'
+                                }`}>
+                                  {avg}%
+                                </span>
+                              </button>
+                            );
                           });
-                          const sum = subset.reduce((acc, curr) => acc + getAreaAverageScore(curr.id), 0);
-                          const avg = subset.length > 0 ? Math.round(sum / subset.length) : 0;
-                          return (
-                            <button
-                              key={type}
-                              type="button"
-                              onClick={() => {
-                                setAreasVehicleFilter(type);
-                                if (subset.length > 0 && !subset.some(s => s.id === selectedAreaId)) {
-                                  setSelectedAreaId(subset[0].id);
-                                }
-                              }}
-                              className={`px-3 py-1.5 rounded-md text-[11px] font-extrabold transition-all flex items-center gap-1.5 ${
-                                isSelected
-                                  ? 'bg-black text-white'
-                                  : 'text-[#64748b] hover:text-black hover:bg-[#e2e8f0]/40'
-                              }`}
-                            >
-                              <span>{type === 'Todos' ? 'Todos os Veículos' : `${type}s`} ({subset.length})</span>
-                              <span className={`text-[10px] font-mono px-1 py-0.2 rounded font-black ${
-                                isSelected ? 'bg-white text-black' : 'bg-[#e2e8f0] text-[#334155]'
-                              }`}>
-                                {avg}%
-                              </span>
-                            </button>
-                          );
-                        })}
+                        })()}
                       </div>
                     )}
 

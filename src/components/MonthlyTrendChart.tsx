@@ -28,12 +28,12 @@ export default function MonthlyTrendChart({ audits }: MonthlyTrendChartProps) {
   };
 
   const monthList = [
-    { label: 'Jul/26', monthIndex: 6, year: 2026, name: 'Julho', target: 80 },
-    { label: 'Ago/26', monthIndex: 7, year: 2026, name: 'Agosto', target: 82 },
+    { label: 'Jul/26', monthIndex: 6, year: 2026, name: 'Julho', target: 85 },
+    { label: 'Ago/26', monthIndex: 7, year: 2026, name: 'Agosto', target: 85 },
     { label: 'Set/26', monthIndex: 8, year: 2026, name: 'Setembro', target: 85 },
-    { label: 'Out/26', monthIndex: 9, year: 2026, name: 'Outubro', target: 88 },
-    { label: 'Nov/26', monthIndex: 10, year: 2026, name: 'Novembro', target: 90 },
-    { label: 'Dez/26', monthIndex: 11, year: 2026, name: 'Dezembro', target: 92 },
+    { label: 'Out/26', monthIndex: 9, year: 2026, name: 'Outubro', target: 85 },
+    { label: 'Nov/26', monthIndex: 10, year: 2026, name: 'Novembro', target: 85 },
+    { label: 'Dez/26', monthIndex: 11, year: 2026, name: 'Dezembro', target: 85 },
   ];
 
   const chartData = monthList.map(item => {
@@ -71,7 +71,7 @@ export default function MonthlyTrendChart({ audits }: MonthlyTrendChartProps) {
           </span>
           <span className="flex items-center gap-1.5 text-xs text-[#64748b]">
             <span className="w-2.5 h-1 border-t-2 border-dashed border-[#94a3b8] inline-block"></span>
-            Meta de Excelência
+            Meta de Excelência (85%)
           </span>
         </div>
       </div>
