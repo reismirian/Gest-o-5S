@@ -28,15 +28,23 @@ export default function MonthlyTrendChart({ audits }: MonthlyTrendChartProps) {
   };
 
   const monthList = [
-    { label: 'Jul/26', monthIndex: 6, year: 2026, name: 'Julho', target: 85 },
-    { label: 'Ago/26', monthIndex: 7, year: 2026, name: 'Agosto', target: 85 },
-    { label: 'Set/26', monthIndex: 8, year: 2026, name: 'Setembro', target: 85 },
-    { label: 'Out/26', monthIndex: 9, year: 2026, name: 'Outubro', target: 85 },
-    { label: 'Nov/26', monthIndex: 10, year: 2026, name: 'Novembro', target: 85 },
-    { label: 'Dez/26', monthIndex: 11, year: 2026, name: 'Dezembro', target: 85 },
+    { label: 'Jul/26', monthIndex: 6, year: 2026, name: 'Julho', target: 85, disregarded: false },
+    { label: 'Ago/26', monthIndex: 7, year: 2026, name: 'Agosto', target: 85, disregarded: false },
+    { label: 'Set/26', monthIndex: 8, year: 2026, name: 'Setembro', target: 85, disregarded: true },
+    { label: 'Out/26', monthIndex: 9, year: 2026, name: 'Outubro', target: 85, disregarded: false },
+    { label: 'Nov/26', monthIndex: 10, year: 2026, name: 'Novembro', target: 85, disregarded: false },
+    { label: 'Dez/26', monthIndex: 11, year: 2026, name: 'Dezembro', target: 85, disregarded: false },
   ];
 
   const chartData = monthList.map(item => {
+    if (item.disregarded) {
+      return {
+        ...item,
+        avg: 0,
+        count: 0
+      };
+    }
+
     const monthAudits = audits.filter(a => {
       const my = getMonthAndYearFromDateStr(a.date);
       return my && my.month === item.monthIndex && my.year === item.year;
@@ -94,9 +102,15 @@ export default function MonthlyTrendChart({ audits }: MonthlyTrendChartProps) {
               {isHovered && (
                 <div className="absolute -top-16 z-20 bg-[#0f172a] text-white text-[11px] font-semibold p-2 rounded shadow-lg whitespace-nowrap transition-all duration-200">
                   <span className="block font-bold text-center border-b border-white/20 pb-1 mb-1">{d.name}</span>
-                  <p className="flex justify-between gap-4"><span>Realizado:</span> <span className="font-mono font-black">{d.avg > 0 ? `${d.avg}%` : 'Sem dados'}</span></p>
-                  <p className="flex justify-between gap-4"><span>Meta:</span> <span className="font-mono text-[#cbd5e1]">{d.target}%</span></p>
-                  <p className="text-[10px] text-[#94a3b8] mt-1">{d.count} auditoria(s) realizada(s)</p>
+                  {d.disregarded ? (
+                    <p className="text-amber-400 font-bold">Ciclo desconsiderado</p>
+                  ) : (
+                    <>
+                      <p className="flex justify-between gap-4"><span>Realizado:</span> <span className="font-mono font-black">{d.avg > 0 ? `${d.avg}%` : 'Sem dados'}</span></p>
+                      <p className="flex justify-between gap-4"><span>Meta:</span> <span className="font-mono text-[#cbd5e1]">{d.target}%</span></p>
+                      <p className="text-[10px] text-[#94a3b8] mt-1">{d.count} auditoria(s) realizada(s)</p>
+                    </>
+                  )}
                 </div>
               )}
 
@@ -109,8 +123,10 @@ export default function MonthlyTrendChart({ audits }: MonthlyTrendChartProps) {
                     style={{ height: `${displayVal}%` }}
                   ></div>
                 ) : (
-                  <div className="absolute inset-0 flex items-center justify-center">
-                    <span className="text-[9px] font-bold text-[#94a3b8] tracking-tight text-center uppercase rotate-12">Pendente</span>
+                  <div className="absolute inset-0 flex items-center justify-center p-1">
+                    <span className="text-[9px] font-bold text-[#94a3b8] tracking-tight text-center uppercase rotate-12">
+                      {d.disregarded ? 'Desconsiderado' : 'Pendente'}
+                    </span>
                   </div>
                 )}
 

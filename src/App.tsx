@@ -82,6 +82,28 @@ const safeLocalStorageSet = (key: string, value: string) => {
   }
 };
 
+export const isSeptemberAudit = (dateStr: string): boolean => {
+  if (!dateStr) return false;
+  const str = String(dateStr).toLowerCase().trim();
+  if (str.includes('setembro')) return true;
+  const partsSlash = str.split('/');
+  if (partsSlash.length === 3) {
+    const month = parseInt(partsSlash[1], 10);
+    return month === 9;
+  }
+  const partsHyphen = str.split('-');
+  if (partsHyphen.length === 3) {
+    if (partsHyphen[0].length === 4) {
+      const month = parseInt(partsHyphen[1], 10);
+      return month === 9;
+    } else {
+      const month = parseInt(partsHyphen[1], 10);
+      return month === 9;
+    }
+  }
+  return false;
+};
+
 export default function App() {
   // --- Persistent States (LocalStorage) ---
   const [areas, setAreas] = useState<Area[]>(() => {
@@ -106,15 +128,20 @@ export default function App() {
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        if (parsed.length > 0 && !parsed.some((a: any) => a.areaId === 'corredor_armazem')) {
-          return initialAudits;
+        if (Array.isArray(parsed)) {
+          // Desconsiderar auditorias de setembro
+          const valid = parsed.filter((a: Audit) => !isSeptemberAudit(a.date));
+          if (valid.length > 0 && !valid.some((a: any) => a.areaId === 'corredor_armazem')) {
+            return initialAudits.filter(a => !isSeptemberAudit(a.date));
+          }
+          if (valid.length > 0) return valid;
         }
-        return parsed;
+        return initialAudits.filter(a => !isSeptemberAudit(a.date));
       } catch (e) {
-        return initialAudits;
+        return initialAudits.filter(a => !isSeptemberAudit(a.date));
       }
     }
-    return initialAudits;
+    return initialAudits.filter(a => !isSeptemberAudit(a.date));
   });
 
   const [pendingActions, setPendingActions] = useState<PendingAction[]>(() => {
@@ -174,9 +201,25 @@ export default function App() {
     safeLocalStorageSet('5s_areas', JSON.stringify(areas));
   }, [areas]);
 
+  // Limpeza proativa de auditorias de setembro (desconsideradas pelo sistema)
+  useEffect(() => {
+    setAudits(prev => {
+      const filtered = prev.filter(a => !isSeptemberAudit(a.date));
+      if (filtered.length !== prev.length) {
+        const lite = filtered.map(a => ({ ...a, photoUrl: undefined }));
+        safeLocalStorageSet('5s_audits', JSON.stringify(lite));
+        return filtered;
+      }
+      return prev;
+    });
+  }, []);
+
   useEffect(() => {
     // Para economizar espaço e evitar QuotaExceededError, removemos a foto (base64) antes de salvar no localStorage
-    const liteAudits = audits.map(a => ({ ...a, photoUrl: undefined }));
+    // Garantir que auditorias de setembro continuem desconsideradas
+    const liteAudits = audits
+      .filter(a => !isSeptemberAudit(a.date))
+      .map(a => ({ ...a, photoUrl: undefined }));
     safeLocalStorageSet('5s_audits', JSON.stringify(liteAudits));
   }, [audits]);
 
@@ -230,7 +273,7 @@ export default function App() {
     
     const dbAudits = await fetchAudits();
     if (dbAudits) {
-      setAudits(dbAudits);
+      setAudits(dbAudits.filter(a => !isSeptemberAudit(a.date)));
     }
     
     const dbPendingActions = await fetchPendingActions();
@@ -334,7 +377,14 @@ export default function App() {
   const [formDepartment, setFormDepartment] = useState<'Administrativas' | 'Armazém' | 'Banheiros' | 'Veículos'>('Armazém');
   const [formVehicleType, setFormVehicleType] = useState<'caminhao' | 'carreta' | 'carro' | 'moto'>('caminhao');
   const [formAuditor, setFormAuditor] = useState(currentUser.name);
-  const [formDate, setFormDate] = useState(() => new Date().toISOString().split('T')[0]);
+  const [formDate, setFormDate] = useState(() => {
+    const now = new Date();
+    // Como auditorias de setembro estão desconsideradas, sugerir data válida fora de setembro
+    if (now.getMonth() === 8 && now.getFullYear() === 2026) {
+      return '2026-07-14';
+    }
+    return now.toISOString().split('T')[0];
+  });
 
   // Synchronize department and vehicle type when formAreaId is updated from outside
   useEffect(() => {
@@ -439,25 +489,38 @@ export default function App() {
     return `${monthNamesPT[my.month]}/${my.year}`;
   };
 
-  const availableMonths = (Array.from(
-    new Set(audits.map(a => getAuditMonthYearLabel(a.date)))
-  ) as string[]).sort((a, b) => {
-    const parseMY = (str: string) => {
-      const parts = str.split('/');
-      if (parts.length !== 2) return 0;
-      const mIdx = monthNamesPT.indexOf(parts[0]);
-      const y = parseInt(parts[1], 10);
-      return y * 12 + mIdx;
-    };
-    return parseMY(a) - parseMY(b);
-  });
+  const availableMonths = useMemo(() => {
+    return (Array.from(
+      new Set(
+        audits
+          .filter(a => !isSeptemberAudit(a.date))
+          .map(a => getAuditMonthYearLabel(a.date))
+      )
+    ) as string[])
+    .filter(m => !m.toLowerCase().includes('setembro'))
+    .sort((a, b) => {
+      const parseMY = (str: string) => {
+        const parts = str.split('/');
+        if (parts.length !== 2) return 0;
+        const mIdx = monthNamesPT.indexOf(parts[0]);
+        const y = parseInt(parts[1], 10);
+        return y * 12 + mIdx;
+      };
+      return parseMY(a) - parseMY(b);
+    });
+  }, [audits]);
 
-  const dashboardAudits = selectedMonthFilter === 'Todos'
-    ? audits
-    : audits.filter(a => getAuditMonthYearLabel(a.date) === selectedMonthFilter);
+  const dashboardAudits = useMemo(() => {
+    const validAudits = audits.filter(a => !isSeptemberAudit(a.date));
+    return selectedMonthFilter === 'Todos'
+      ? validAudits
+      : validAudits.filter(a => getAuditMonthYearLabel(a.date) === selectedMonthFilter);
+  }, [audits, selectedMonthFilter]);
 
   // Evaluated audits (excluding justified/dispensadas from score averages)
-  const evaluableDashboardAudits = dashboardAudits.filter(a => !a.isJustified && a.status !== 'Justificada');
+  const evaluableDashboardAudits = useMemo(() => {
+    return dashboardAudits.filter(a => !a.isJustified && a.status !== 'Justificada');
+  }, [dashboardAudits]);
 
   // Average company-wide score (excludes justified)
   const companyScore = Math.round(
@@ -469,19 +532,21 @@ export default function App() {
   const currentMonth = new Date().getMonth(); // 0-11
   const currentYear = new Date().getFullYear();
 
-  // Latest audited month calculation
+  // Latest audited month calculation (desconsiderando auditorias de setembro)
   const latestAuditedMonthLabel = useMemo(() => {
-    if (selectedMonthFilter !== 'Todos') return selectedMonthFilter;
+    if (selectedMonthFilter !== 'Todos' && !selectedMonthFilter.toLowerCase().includes('setembro')) {
+      return selectedMonthFilter;
+    }
     if (availableMonths.length > 0) {
       return availableMonths[availableMonths.length - 1];
     }
-    return `${monthNamesPT[currentMonth]}/${currentYear}`;
-  }, [selectedMonthFilter, availableMonths, currentMonth, currentYear]);
+    return 'Julho/2026';
+  }, [selectedMonthFilter, availableMonths]);
 
-  // Audits in the latest audited month (excluding justified)
+  // Audits in the latest audited month (excluding justified and September)
   const latestMonthAudits = useMemo(() => {
     return audits.filter(a => {
-      if (a.isJustified || a.status === 'Justificada') return false;
+      if (a.isJustified || a.status === 'Justificada' || isSeptemberAudit(a.date)) return false;
       return getAuditMonthYearLabel(a.date) === latestAuditedMonthLabel;
     });
   }, [audits, latestAuditedMonthLabel]);
@@ -508,9 +573,10 @@ export default function App() {
   const latestMonthStatus = latestMonthScore >= 80 ? 'Conforme' : latestMonthScore >= 60 ? 'Alerta' : 'Crítico';
 
   // Latest single audit details for fallback
-  const latestAudit = audits.find(a => !a.isJustified && a.status !== 'Justificada') || audits[0];
+  const latestAudit = audits.find(a => !a.isJustified && a.status !== 'Justificada' && !isSeptemberAudit(a.date)) || audits[0];
 
   const auditsThisMonth = audits.filter(a => {
+    if (isSeptemberAudit(a.date)) return false;
     const my = getMonthAndYearFromDateStr(a.date);
     return my && my.month === currentMonth && my.year === currentYear;
   });
@@ -640,6 +706,11 @@ export default function App() {
       if (y && m && d) {
         formattedDate = `${d.padStart(2, '0')}/${m.padStart(2, '0')}/${y}`;
       }
+    }
+
+    if (isSeptemberAudit(formattedDate)) {
+      triggerToast('Auditorias com data em Setembro estão desconsideradas pelo sistema. Por favor, selecione outra data.');
+      return;
     }
 
     // Check if an audit already exists for this area in the same month/year (1 audit per area per month rule)
@@ -1810,10 +1881,6 @@ CREATE TABLE IF NOT EXISTS pending_actions (
                       {/* Inner text content */}
                       <div className="absolute inset-0 flex flex-col items-center justify-center">
                         <span className="text-3xl font-black font-mono tracking-tight text-[#0f172a]">{companyScore}%</span>
-                        <span className="text-[10px] font-bold text-[#10b981] flex items-center gap-0.5 mt-0.5">
-                          <span className="material-symbols-outlined text-[10px] font-extrabold">trending_up</span>
-                          +3.2% vs set
-                        </span>
                         <span className="text-[10px] font-bold text-slate-500 mt-1 flex items-center gap-0.5">
                           Meta: <strong className="text-slate-700">85%</strong>
                         </span>
@@ -2041,24 +2108,28 @@ CREATE TABLE IF NOT EXISTS pending_actions (
 
             {/* --- Tab 5: Histórico Geral de Auditorias view --- */}
             {activeTab === 'historico' && (() => {
-              const targetPeriodLabel = selectedMonthFilter !== 'Todos' ? selectedMonthFilter : `${monthNamesPT[currentMonth]}/${currentYear}`;
+              const targetPeriodLabel = selectedMonthFilter !== 'Todos'
+                ? selectedMonthFilter
+                : (availableMonths[availableMonths.length - 1] || 'Julho/2026');
+
+              const nonSeptAudits = audits.filter(a => !isSeptemberAudit(a.date));
 
               const pendingAreasThisPeriod = areas.filter(area => {
-                const areaAudits = audits.filter(a => a.areaId === area.id);
+                const areaAudits = nonSeptAudits.filter(a => a.areaId === area.id);
                 const hasAuditInPeriod = areaAudits.some(a => {
                   return getAuditMonthYearLabel(a.date) === targetPeriodLabel;
                 });
                 return !hasAuditInPeriod;
               });
 
-              const completedAuditsInPeriod = audits.filter(a => getAuditMonthYearLabel(a.date) === targetPeriodLabel);
+              const completedAuditsInPeriod = nonSeptAudits.filter(a => getAuditMonthYearLabel(a.date) === targetPeriodLabel);
               const evaluatedCountInPeriod = completedAuditsInPeriod.filter(a => !a.isJustified && a.status !== 'Justificada').length;
               const justifiedCountInPeriod = completedAuditsInPeriod.filter(a => a.isJustified || a.status === 'Justificada').length;
 
               // Duplicate audits calculation for current filtered period
               const duplicateAreaGroups = (() => {
                 if (selectedMonthFilter !== 'Todos') {
-                  const periodAudits = audits.filter(a => getAuditMonthYearLabel(a.date) === targetPeriodLabel && !a.isJustified && a.status !== 'Justificada');
+                  const periodAudits = nonSeptAudits.filter(a => getAuditMonthYearLabel(a.date) === targetPeriodLabel && !a.isJustified && a.status !== 'Justificada');
                   const map = new Map<string, Audit[]>();
                   periodAudits.forEach(aud => {
                     const list = map.get(aud.areaId) || [];
@@ -2080,7 +2151,7 @@ CREATE TABLE IF NOT EXISTS pending_actions (
                   return result;
                 } else {
                   const map = new Map<string, { areaId: string; monthLabel: string; audits: Audit[] }>();
-                  audits.filter(a => !a.isJustified && a.status !== 'Justificada').forEach(aud => {
+                  nonSeptAudits.filter(a => !a.isJustified && a.status !== 'Justificada').forEach(aud => {
                     const monthLabel = getAuditMonthYearLabel(aud.date);
                     const key = `${aud.areaId}_${monthLabel}`;
                     if (!map.has(key)) {
@@ -3742,10 +3813,10 @@ CREATE TABLE IF NOT EXISTS pending_actions (
       <MonthlyReportModal
         isOpen={isMonthlyReportModalOpen}
         onClose={() => setIsMonthlyReportModalOpen(false)}
-        audits={audits}
+        audits={audits.filter(a => !isSeptemberAudit(a.date))}
         areas={areas}
         availableMonths={availableMonths}
-        initialMonth={selectedMonthFilter}
+        initialMonth={selectedMonthFilter !== 'Todos' ? selectedMonthFilter : (availableMonths[0] || 'Todos')}
       />
     </div>
   );
